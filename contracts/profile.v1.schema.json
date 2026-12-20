@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autoeda.local/contracts/profile.v1.schema.json",
+  "title": "ProfileV1",
+  "description": "Three-level dataset profile with mandatory error metadata on every approximate metric.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "dataset_ref",
+    "row_count",
+    "row_count_exact",
+    "sample_ratio",
+    "partitions_scanned",
+    "computed_at",
+    "columns"
+  ],
+  "properties": {
+    "schema_version": { "const": "1" },
+    "dataset_ref": { "$ref": "dataset_ref.schema.json" },
+    "row_count": { "type": "integer", "minimum": 0 },
+    "row_count_exact": { "type": "boolean" },
+    "sample_ratio": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+    "partitions_scanned": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "missing_partitions": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    },
+    "computed_at": { "type": "string", "format": "date-time" },
+    "columns": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/ColumnProfile" }
+    }
+  },
+  "$defs": {
+    "ApproxMetric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "approx", "error"],
+      "properties": {
+        "value": { "type": ["number", "null"] },
+        "approx": { "type": "boolean" },
+        "error": { "type": ["number", "null"], "minimum": 0 },
+        "error_unit": {
+          "type": "string",
+          "enum": ["abs", "rel", "rank"],
+          "default": "rel"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "approx": { "const": true } },
+            "required": ["approx"]
+          },
+          "then": {
+            "properties": { "error": { "type": "number", "minimum": 0 } }
+          }
+        }
+      ]
+    },
+    "TopKItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "count"],
+      "properties": {
+        "value": { "type": ["string", "number", "boolean", "null"] },
+        "count": { "type": "integer", "minimum": 0 },
+        "share": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "ColumnProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "dtype", "role", "null_rate", "distinct_count"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "dtype": { "type": "string", "minLength": 1 },
+        "role": {
+          "type": "string",
+          "enum": ["time", "id", "measure", "dimension"]
+        },
+        "null_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "distinct_count": { "$ref": "#/$defs/ApproxMetric" },
+        "is_constant": { "type": "boolean", "default": false },
+        "min_value": { "type": ["string", "number", "null"] },
+        "max_value": { "type": ["string", "number", "null"] },
+        "quantiles": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/ApproxMetric" },
+          "default": {}
+        },
+        "top_k": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/TopKItem" },
+          "default": []
+        },
+        "freshness_lag_hours": { "type": ["number", "null"], "minimum": 0 }
+      }
+    }
+  }
+}

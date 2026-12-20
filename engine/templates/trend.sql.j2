@@ -1,0 +1,9 @@
+SELECT
+    {{ bucket_expr }} AS time_bucket,
+    COUNT({{ measure }}) AS n,
+    SUM(CAST({{ measure }} AS DOUBLE)) AS sum_x,
+    AVG(CAST({{ measure }} AS DOUBLE)) AS avg_x
+FROM {{ source }}
+{% if where_clause %}WHERE {{ where_clause }}{% endif %}
+GROUP BY 1
+ORDER BY 1 ASC

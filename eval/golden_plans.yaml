@@ -1,0 +1,38 @@
+# Expected high-value analyses for each synthetic dataset (used to measure Planner overlap).
+events_daily:
+  - type: anomaly
+    key_cols: [dt, events]
+  - type: trend
+    key_cols: [dt, events]
+  - type: segment_compare
+    key_cols: [events, platform]
+  - type: segment_compare
+    key_cols: [events, app_version]
+
+users_wide:
+  - type: correlation
+    key_cols: [metric_001, metric_002, metric_003, metric_004]
+  - type: distribution
+    key_cols: [metric_001]
+
+transactions:
+  - type: distribution
+    key_cols: [amount]
+  - type: segment_compare
+    key_cols: [amount, region]
+  - type: segment_compare
+    key_cols: [amount, channel]
+
+sessions_pq:
+  - type: anomaly
+    key_cols: [event_ts, duration_sec]
+  - type: trend
+    key_cols: [event_ts, duration_sec]
+  - type: distribution
+    key_cols: [duration_sec]
+
+noise_only:
+  - type: distribution
+    key_cols: [x1]
+  - type: correlation
+    key_cols: [x1, x2, x3]

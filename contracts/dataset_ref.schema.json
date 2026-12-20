@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autoeda.local/contracts/dataset_ref.schema.json",
+  "title": "DatasetRef",
+  "description": "Unified reference for Doris tables and partitioned local/HDFS Parquet datasets.",
+  "oneOf": [
+    { "$ref": "#/$defs/DorisDatasetRef" },
+    { "$ref": "#/$defs/ParquetDatasetRef" }
+  ],
+  "$defs": {
+    "PartitionBounds": {
+      "type": "object",
+      "description": "Inclusive [start, end] partition bounds keyed by partition column name.",
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "string" },
+        "minItems": 2,
+        "maxItems": 2
+      }
+    },
+    "DorisDatasetRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "db", "table"],
+      "properties": {
+        "kind": { "const": "doris" },
+        "db": { "type": "string", "minLength": 1 },
+        "table": { "type": "string", "minLength": 1 },
+        "partitions": { "$ref": "#/$defs/PartitionBounds" }
+      }
+    },
+    "ParquetDatasetRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "path"],
+      "properties": {
+        "kind": { "const": "parquet" },
+        "path": { "type": "string", "minLength": 1 },
+        "partitions": { "$ref": "#/$defs/PartitionBounds" }
+      }
+    }
+  }
+}

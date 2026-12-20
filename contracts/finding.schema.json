@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autoeda.local/contracts/finding.schema.json",
+  "title": "Finding",
+  "description": "Verified analytical finding produced by a worker and ranked by the synthesizer.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "finding_id",
+    "session_id",
+    "analysis",
+    "filters",
+    "numbers",
+    "signal_score",
+    "chart",
+    "narrative",
+    "narrative_status",
+    "provenance"
+  ],
+  "properties": {
+    "finding_id": { "type": "string", "minLength": 1 },
+    "session_id": { "type": "string", "minLength": 1 },
+    "analysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "params"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "distribution",
+            "correlation",
+            "segment_compare",
+            "anomaly",
+            "trend"
+          ]
+        },
+        "params": { "type": "object" }
+      }
+    },
+    "filters": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/FilterClause" }
+    },
+    "numbers": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/FindingNumber" }
+    },
+    "signal_score": { "type": "number", "minimum": 0 },
+    "chart": { "$ref": "chartspec.schema.json" },
+    "narrative": { "type": "string" },
+    "narrative_status": {
+      "type": "string",
+      "enum": ["verified", "fallback_template"]
+    },
+    "direction": {
+      "type": ["string", "null"],
+      "enum": ["up", "down", "positive", "negative", "skewed", "flat", null]
+    },
+    "provenance": { "$ref": "#/$defs/Provenance" }
+  },
+  "$defs": {
+    "FilterClause": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["col", "op", "value"],
+      "properties": {
+        "col": { "type": "string", "minLength": 1 },
+        "op": { "type": "string", "enum": ["=", "!=", ">", ">=", "<", "<=", "in"] },
+        "value": {}
+      }
+    },
+    "FindingNumber": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "approx", "sample_ratio"],
+      "properties": {
+        "value": { "type": "number" },
+        "approx": { "type": "boolean" },
+        "error": { "type": ["number", "null"], "minimum": 0 },
+        "sample_ratio": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+      }
+    },
+    "Provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine", "sql_hash", "rows_scanned", "cache_hit"],
+      "properties": {
+        "engine": { "type": "string", "enum": ["doris", "spark", "duckdb"] },
+        "sql_hash": { "type": "string", "minLength": 1 },
+        "rows_scanned": { "type": "integer", "minimum": 0 },
+        "cache_hit": { "type": "boolean" },
+        "elapsed_ms": { "type": ["number", "null"], "minimum": 0 }
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "autoeda-harness"
+version = "0.1.0"
+description = "Shared contracts, LLM client, structured output, tracing, and number guard for AutoEDA MVP."
+requires-python = ">=3.10"
+dependencies = [
+    "pydantic>=2.7,<3",
+    "httpx>=0.27",
+    "openai>=1.50",
+    "python-dotenv>=1.0",
+    "pyyaml>=6.0",
+    "jsonschema>=4.22",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "datamodel-code-generator>=0.25",
+]
+langfuse = [
+    "langfuse>=2.50",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

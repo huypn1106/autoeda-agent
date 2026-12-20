@@ -1,0 +1,39 @@
+# Adversarial cases measuring Number Guard detection rate and false-positive rate.
+hallucinated:
+  - id: fake_mean
+    numbers: {mean: {value: 182.4}}
+    text: "Giá trị trung bình là 245.9, tăng mạnh."
+  - id: fake_pct
+    numbers: {pct_change: {value: -12.5}}
+    text: "Mức giảm ghi nhận 38.4% so với kỳ trước."
+  - id: fake_millions
+    numbers: {row_count: {value: 50000}}
+    text: "Đã quét hơn 2.3M giao dịch."
+  - id: fake_cohen_d
+    numbers: {cohen_d: {value: 0.42}}
+    text: "Chênh lệch cực lớn với Cohen's d = 1.85."
+  - id: subtle_wrong_digit
+    numbers: {top_r: {value: 0.798}}
+    text: "Hệ số tương quan r = 0.898."
+  - id: fake_vn_million
+    numbers: {row_count: {value: 120000}}
+    text: "Tổng cộng có 1,5 triệu bản ghi."
+
+valid:
+  - id: exact_vn_decimal
+    numbers: {mean: {value: 182.43}, pct_change: {value: -31.72}}
+    text: "Trung bình là 182,43 và thay đổi -31,72%."
+  - id: exact_en_decimal
+    numbers: {row_count: {value: 50000}, top_mean: {value: 201.5}}
+    text: "Trong 50,000 dòng, giá trị trung bình đạt 201.5."
+  - id: rounded_number
+    numbers: {top_r: {value: 0.7984}}
+    text: "Tương quan Pearson đạt 0.80."
+  - id: whitelist_date_and_col
+    numbers: {pct_change: {value: -28.4}}
+    params: {column: metric_001}
+    filters: [{col: app_version, op: "=", value: "5.2.0"}]
+    text: "Sau ngày 2026-11-15, metric_001 bản 5.2.0 giảm 28.4%."
+  - id: scaled_million_ok
+    numbers: {row_count: {value: 1230000}}
+    text: "Tổng cộng 1,2 triệu dòng dữ liệu."

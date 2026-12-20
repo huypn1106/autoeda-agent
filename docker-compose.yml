@@ -1,0 +1,118 @@
+name: autoeda-demo
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: autoeda
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-autoeda}
+      POSTGRES_DB: autoeda
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./scripts/init_postgres.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U autoeda -d autoeda"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  doris-fe:
+    image: apache/doris:fe-2.1.7
+    hostname: doris-fe
+    environment:
+      FE_SERVERS: fe1:172.28.0.10:9010
+      FE_ID: 1
+    ports:
+      - "8030:8030"
+      - "9030:9030"
+    volumes:
+      - doris_fe_meta:/opt/apache-doris/fe/doris-meta
+    networks:
+      autoeda_net:
+        ipv4_address: 172.28.0.10
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8030/api/bootstrap || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  doris-be:
+    image: apache/doris:be-2.1.7
+    hostname: doris-be
+    depends_on:
+      doris-fe:
+        condition: service_healthy
+    environment:
+      FE_SERVERS: fe1:172.28.0.10:9010
+      BE_ADDR: 172.28.0.11:9050
+    ports:
+      - "8040:8040"
+    volumes:
+      - doris_be_storage:/opt/apache-doris/be/storage
+    networks:
+      autoeda_net:
+        ipv4_address: 172.28.0.11
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8040/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-master-local-demo}
+      DATABASE_URL: postgresql://autoeda:${POSTGRES_PASSWORD:-autoeda}@postgres:5432/autoeda
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-http://langfuse:3000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./litellm_config.yaml:/app/config.yaml:ro
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  langfuse:
+    image: langfuse/langfuse:2
+    profiles: ["observability"]
+    environment:
+      DATABASE_URL: postgresql://autoeda:${POSTGRES_PASSWORD:-autoeda}@postgres:5432/langfuse
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-autoeda-local-nextauth-secret}
+      SALT: ${LANGFUSE_SALT:-autoeda-local-salt}
+      NEXTAUTH_URL: http://localhost:3000
+      TELEMETRY_ENABLED: "false"
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pg_data:
+  doris_fe_meta:
+  doris_be_storage:
+
+networks:
+  autoeda_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24

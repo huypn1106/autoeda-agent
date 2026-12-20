@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Data & generated artifacts
+data/
+eval/reports/*.json
+eval/reports/*.md
+!eval/reports/.gitkeep
+
+# Node / UI
+ui/node_modules/
+ui/dist/
+
+# Env & secrets
+.env
+*.local
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

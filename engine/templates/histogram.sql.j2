@@ -1,0 +1,13 @@
+SELECT
+    LEAST(
+        GREATEST(
+            CAST(FLOOR((CAST({{ column }} AS DOUBLE) - {{ min_val }}) / {{ bin_width }}) AS INT),
+            0
+        ),
+        {{ bins - 1 }}
+    ) AS bucket_idx,
+    COUNT(*) AS cnt
+FROM {{ source }}
+WHERE {{ column }} IS NOT NULL{% if where_clause %} AND ({{ where_clause }}){% endif %}
+GROUP BY 1
+ORDER BY 1 ASC

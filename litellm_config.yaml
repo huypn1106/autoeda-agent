@@ -1,0 +1,22 @@
+model_list:
+  - model_name: qwen-local
+    litellm_params:
+      model: openai/qwen2.5-coder:latest
+      api_base: http://host.docker.internal:11434/v1
+      api_key: ollama
+  - model_name: qwen2.5-coder:latest
+    litellm_params:
+      model: openai/qwen2.5-coder:latest
+      api_base: http://host.docker.internal:11434/v1
+      api_key: ollama
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  # Virtual keys for demo users are provisioned via scripts/init_litellm_keys.py
+
+litellm_settings:
+  drop_params: false
+  request_timeout: 90
+  # Enable Langfuse callback once observability profile is running:
+  # success_callback: ["langfuse"]
+  # failure_callback: ["langfuse"]

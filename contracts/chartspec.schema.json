@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autoeda.local/contracts/chartspec.schema.json",
+  "title": "ChartSpec",
+  "description": "Minimal chart specification mapped to Highcharts options in the UI.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "title", "x", "y", "series", "data"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": ["bar", "column", "line", "area", "scatter", "heatmap"]
+    },
+    "title": { "type": "string" },
+    "x": { "type": "string" },
+    "y": { "type": "string" },
+    "series": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "field"],
+        "properties": {
+          "name": { "type": "string" },
+          "field": { "type": "string" },
+          "type": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "data": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "annotations": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "x", "label"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["spike", "change_point", "threshold", "note"]
+          },
+          "x": { "type": ["string", "number"] },
+          "y": { "type": ["number", "null"] },
+          "label": { "type": "string" }
+        }
+      }
+    }
+  }
+}

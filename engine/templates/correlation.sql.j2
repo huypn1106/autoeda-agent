@@ -1,0 +1,17 @@
+SELECT
+    COUNT(*) AS total_rows
+    {% for col in columns %}
+    , COUNT({{ col }}) AS cnt_{{ loop.index0 }}
+    , SUM(CAST({{ col }} AS DOUBLE)) AS sum_{{ loop.index0 }}
+    , SUM(CAST({{ col }} AS DOUBLE) * CAST({{ col }} AS DOUBLE)) AS sum2_{{ loop.index0 }}
+    {% endfor %}
+    {% for i, j in pairs %}
+    , SUM(CASE WHEN {{ columns[i] }} IS NOT NULL AND {{ columns[j] }} IS NOT NULL THEN 1 ELSE 0 END) AS n_{{ i }}_{{ j }}
+    , SUM(CASE WHEN {{ columns[i] }} IS NOT NULL AND {{ columns[j] }} IS NOT NULL THEN CAST({{ columns[i] }} AS DOUBLE) ELSE 0 END) AS sx_{{ i }}_{{ j }}
+    , SUM(CASE WHEN {{ columns[i] }} IS NOT NULL AND {{ columns[j] }} IS NOT NULL THEN CAST({{ columns[j] }} AS DOUBLE) ELSE 0 END) AS sy_{{ i }}_{{ j }}
+    , SUM(CASE WHEN {{ columns[i] }} IS NOT NULL AND {{ columns[j] }} IS NOT NULL THEN CAST({{ columns[i] }} AS DOUBLE) * CAST({{ columns[i] }} AS DOUBLE) ELSE 0 END) AS sxx_{{ i }}_{{ j }}
+    , SUM(CASE WHEN {{ columns[i] }} IS NOT NULL AND {{ columns[j] }} IS NOT NULL THEN CAST({{ columns[j] }} AS DOUBLE) * CAST({{ columns[j] }} AS DOUBLE) ELSE 0 END) AS syy_{{ i }}_{{ j }}
+    , SUM(CASE WHEN {{ columns[i] }} IS NOT NULL AND {{ columns[j] }} IS NOT NULL THEN CAST({{ columns[i] }} AS DOUBLE) * CAST({{ columns[j] }} AS DOUBLE) ELSE 0 END) AS sxy_{{ i }}_{{ j }}
+    {% endfor %}
+FROM {{ source }}
+{% if where_clause %}WHERE {{ where_clause }}{% endif %}

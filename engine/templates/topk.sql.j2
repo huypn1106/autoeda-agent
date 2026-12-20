@@ -1,0 +1,8 @@
+SELECT
+    COALESCE(CAST({{ column }} AS VARCHAR), '__NULL__') AS value,
+    COUNT(*) AS cnt
+FROM {{ source }}
+{% if where_clause %}WHERE {{ where_clause }}{% endif %}
+GROUP BY 1
+ORDER BY cnt DESC
+LIMIT {{ k | default(10) }}

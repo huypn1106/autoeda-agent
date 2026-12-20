@@ -1,0 +1,17 @@
+SELECT
+    COUNT(*) AS total_rows,
+    COUNT({{ column }}) AS non_null_rows,
+    {{ approx_distinct_expr }} AS distinct_cnt,
+    MIN(CAST({{ column }} AS DOUBLE)) AS min_val,
+    MAX(CAST({{ column }} AS DOUBLE)) AS max_val,
+    AVG(CAST({{ column }} AS DOUBLE)) AS mean_val,
+    {{ p05_expr }} AS p05,
+    {{ p25_expr }} AS p25,
+    {{ p50_expr }} AS p50,
+    {{ p75_expr }} AS p75,
+    {{ p95_expr }} AS p95,
+    {{ p99_expr }} AS p99,
+    SUM(CAST({{ column }} AS DOUBLE) * CAST({{ column }} AS DOUBLE)) AS sum_x2,
+    SUM(CAST({{ column }} AS DOUBLE) * CAST({{ column }} AS DOUBLE) * CAST({{ column }} AS DOUBLE)) AS sum_x3
+FROM {{ source }}
+{% if where_clause %}WHERE {{ where_clause }}{% endif %}

@@ -1,0 +1,74 @@
+# Ground-truth patterns planted by datagen/generate.py
+# Eval considers a pattern "found" if a top-10 finding matches dataset, kind, key column(s), and direction.
+
+- id: ev_spike_1
+  dataset: events_daily
+  kind: anomaly
+  measure: events
+  time_col: dt
+  at: "2026-11-12"
+  expect: {direction: up, min_score: 0.7}
+
+- id: ev_spike_2
+  dataset: events_daily
+  kind: anomaly
+  measure: events
+  time_col: dt
+  at: "2026-11-24"
+  expect: {direction: up, min_score: 0.7}
+
+- id: ev_trend_shift
+  dataset: events_daily
+  kind: trend
+  measure: events
+  time_col: dt
+  after: "2026-11-15"
+  expect: {direction: down, min_score: 0.4}
+
+- id: ev_android_drop
+  dataset: events_daily
+  kind: segment_compare
+  where: {platform: android, app_version: "5.2.0"}
+  measure: events
+  dimension: app_version
+  after: "2026-11-15"
+  expect: {direction: down, min_effect: 0.5}
+
+- id: uw_corr_pos
+  dataset: users_wide
+  kind: correlation
+  columns: [metric_001, metric_002]
+  expect: {direction: positive, min_r: 0.7}
+
+- id: uw_corr_neg
+  dataset: users_wide
+  kind: correlation
+  columns: [metric_003, metric_004]
+  expect: {direction: negative, min_r: 0.5}
+
+- id: tx_amount_skew
+  dataset: transactions
+  kind: distribution
+  column: amount
+  expect: {direction: skewed, min_skew: 1.0}
+
+- id: tx_region_north_high
+  dataset: transactions
+  kind: segment_compare
+  where: {region: north}
+  measure: amount
+  dimension: region
+  expect: {direction: up, min_effect: 0.35}
+
+- id: sq_hourly_seasonality
+  dataset: sessions_pq
+  kind: trend
+  measure: duration_sec
+  time_col: event_ts
+  expect: {direction: down, min_score: 0.0}
+  note: "Also has missing partition dt=2026-11-18 for freshness check"
+
+- id: noise_no_strong_findings
+  dataset: noise_only
+  kind: negative_control
+  expect: {max_strong_findings: 0, strong_threshold: 0.8}

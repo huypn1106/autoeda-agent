@@ -1,0 +1,10 @@
+SELECT
+    COALESCE(CAST({{ dimension }} AS VARCHAR), '__NULL__') AS segment,
+    COUNT({{ measure }}) AS n,
+    SUM(CAST({{ measure }} AS DOUBLE)) AS sum_x,
+    SUM(CAST({{ measure }} AS DOUBLE) * CAST({{ measure }} AS DOUBLE)) AS sum_x2
+FROM {{ source }}
+{% if where_clause %}WHERE {{ where_clause }}{% endif %}
+GROUP BY 1
+ORDER BY n DESC
+LIMIT {{ max_segments | default(50) }}
