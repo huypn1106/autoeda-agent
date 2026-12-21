@@ -17,7 +17,11 @@ class LLMClient:
         self._semaphore = asyncio.Semaphore(self.settings.llm_max_concurrency)
 
     def _build_client(self, user_id: str | None = None) -> tuple[OpenAI, dict[str, str]]:
-        api_key = resolve_user_api_key(user_id, self.settings.llm_api_key)
+        api_key = resolve_user_api_key(
+            user_id,
+            self.settings.llm_api_key,
+            use_user_keys=self.settings.use_litellm_user_keys,
+        )
         extra_headers: dict[str, str] = {}
         if user_id:
             extra_headers["X-User-Id"] = user_id

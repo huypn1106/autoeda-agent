@@ -6,7 +6,7 @@ import json
 import os
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from autoeda_harness.llm_client import LLMClient
 
@@ -94,6 +94,7 @@ class SessionManager:
         goal: str = "Find the strongest anomalies, trends, correlations, and segment differences.",
         user_id: str = "user_alice",
         use_llm: bool = True,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> dict[str, Any]:
         session_id = f"s_{uuid.uuid4().hex[:8]}"
         res = await analyze(
@@ -105,6 +106,7 @@ class SessionManager:
             router=self.router,
             profiler=self.profiler,
             llm_client=self.llm_client if use_llm else None,
+            on_event=on_event,
         )
         partitions = res["profile"].get("partitions_scanned", [])
         for f in res["findings"]:
@@ -125,6 +127,9 @@ class SessionManager:
             "plan": res["plan"],
             "summary": res["summary"],
             "findings": list(res["findings"]),
+            "trace": list(res.get("trace", [])),
+            "total_elapsed_ms": res.get("total_elapsed_ms", 0.0),
+            "drill_links": {},
         }
         self._sessions[session_id] = sess
         self._persist_session(sess)
@@ -192,6 +197,7 @@ class SessionManager:
             self.cache.set(cache_key, finding)
 
         sess["findings"].append(finding)
+        sess.setdefault("drill_links", {})[finding["finding_id"]] = finding_id
         self._persist_finding(finding, parent_finding_id=finding_id)
         return finding
 

@@ -17,6 +17,7 @@ class HarnessSettings:
     llm_api_key: str = os.getenv("LLM_API_KEY", "ollama")
     llm_timeout_seconds: float = float(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
     llm_max_concurrency: int = int(os.getenv("LLM_MAX_CONCURRENCY", "2"))
+    use_litellm_user_keys: bool = os.getenv("USE_LITELLM_USER_KEYS", "false").lower() in ("1", "true", "yes")
     langfuse_enabled: bool = os.getenv("LANGFUSE_ENABLED", "false").lower() in ("1", "true", "yes")
     langfuse_host: str = os.getenv("LANGFUSE_HOST", "http://localhost:3000")
     langfuse_public_key: str = os.getenv("LANGFUSE_PUBLIC_KEY", "")
@@ -34,7 +35,7 @@ def get_settings() -> HarnessSettings:
     return HarnessSettings()
 
 
-def resolve_user_api_key(user_id: str | None, fallback: str) -> str:
-    if user_id and user_id in USER_KEY_MAP:
+def resolve_user_api_key(user_id: str | None, fallback: str, *, use_user_keys: bool = False) -> str:
+    if use_user_keys and user_id and user_id in USER_KEY_MAP:
         return USER_KEY_MAP[user_id]
     return fallback

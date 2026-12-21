@@ -32,7 +32,8 @@
             "correlation",
             "segment_compare",
             "anomaly",
-            "trend"
+            "trend",
+            "contribution"
           ]
         },
         "params": { "type": "object" }

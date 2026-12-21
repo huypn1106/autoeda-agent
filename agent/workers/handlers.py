@@ -100,10 +100,36 @@ def trend_chart(out: AnalysisOutput) -> dict[str, Any]:
     }
 
 
+def contribution_chart(out: AnalysisOutput) -> dict[str, Any]:
+    dim = out.params["dimension"]
+    measure = out.params["measure"]
+    split_at = out.params.get("split_at", "")
+    segs = out.stats.get("segments", [])[:12]
+    data = [
+        {
+            "segment": s["segment"],
+            "impact": s["impact"],
+            "delta": s["delta"],
+            "contribution_pct": s["contribution_pct"],
+        }
+        for s in segs
+    ]
+    return {
+        "type": "bar",
+        "title": f"Phân rã thay đổi {measure} theo {dim} (mốc {split_at}) — không phải nguyên nhân",
+        "x": "segment",
+        "y": "impact",
+        "series": [{"name": "Đóng góp (impact)", "field": "impact"}],
+        "data": data,
+        "annotations": [],
+    }
+
+
 CHART_BUILDERS: dict[str, ChartBuilder] = {
     "distribution": distribution_chart,
     "correlation": correlation_chart,
     "segment_compare": segment_compare_chart,
     "anomaly": anomaly_chart,
     "trend": trend_chart,
+    "contribution": contribution_chart,
 }

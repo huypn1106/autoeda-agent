@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autoeda.local/contracts/report.schema.json",
+  "title": "ReportVersion",
+  "description": "Immutable versioned AutoEDA report referencing findings, order, pin/hidden flags, and notes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "report_id",
+    "version",
+    "parent_version",
+    "session_id",
+    "user_id",
+    "dataset_ref",
+    "findings",
+    "notes",
+    "summary",
+    "created_at"
+  ],
+  "properties": {
+    "report_id": { "type": "string", "minLength": 1 },
+    "version": { "type": "integer", "minimum": 1 },
+    "parent_version": { "type": ["integer", "null"], "minimum": 1 },
+    "session_id": { "type": "string", "minLength": 1 },
+    "user_id": { "type": "string", "minLength": 1 },
+    "dataset_ref": { "$ref": "dataset_ref.schema.json" },
+    "findings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/ReportFindingEntry" }
+    },
+    "notes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/ReportNote" }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "narrative_status"],
+      "properties": {
+        "text": { "type": "string" },
+        "narrative_status": { "type": "string", "enum": ["verified", "fallback_template"] }
+      }
+    },
+    "created_by_turn": { "type": ["string", "null"] },
+    "change_kind": {
+      "type": "string",
+      "enum": ["initial", "analysis", "edit"]
+    },
+    "created_at": { "type": "string", "minLength": 1 }
+  },
+  "$defs": {
+    "ReportFindingEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["finding_id", "pinned", "hidden", "order"],
+      "properties": {
+        "finding_id": { "type": "string", "minLength": 1 },
+        "pinned": { "type": "boolean" },
+        "hidden": { "type": "boolean" },
+        "order": { "type": "integer", "minimum": 0 },
+        "origin_turn_id": { "type": ["string", "null"] }
+      }
+    },
+    "ReportNote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["finding_id", "text", "user", "created_at"],
+      "properties": {
+        "finding_id": { "type": "string", "minLength": 1 },
+        "text": { "type": "string", "minLength": 1 },
+        "user": { "type": "string", "minLength": 1 },
+        "created_at": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

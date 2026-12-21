@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autoeda.local/contracts/turn.schema.json",
+  "title": "ConversationTurn",
+  "description": "Single conversational turn recorded for replay, audit, and eval.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "turn_id",
+    "report_id",
+    "base_version",
+    "user_text",
+    "intent",
+    "action",
+    "result",
+    "created_at"
+  ],
+  "properties": {
+    "turn_id": { "type": "string", "minLength": 1 },
+    "report_id": { "type": "string", "minLength": 1 },
+    "base_version": { "type": "integer", "minimum": 1 },
+    "new_version": { "type": ["integer", "null"], "minimum": 1 },
+    "user_text": { "type": "string" },
+    "focus": {
+      "type": ["object", "null"],
+      "properties": {
+        "finding_id": { "type": ["string", "null"] }
+      }
+    },
+    "intent": { "$ref": "intent.schema.json" },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "chip"],
+      "properties": {
+        "kind": { "type": "string", "minLength": 1 },
+        "chip": { "type": "string" },
+        "cost": { "type": "object" },
+        "requires_confirmation": { "type": "boolean" },
+        "confirmed": { "type": "boolean" }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "finding_ids", "answer", "narrative_status"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["new_findings", "answer", "clarify", "refused", "edited", "awaiting_confirmation"]
+        },
+        "finding_ids": { "type": "array", "items": { "type": "string" } },
+        "answer": { "type": "string" },
+        "narrative_status": { "type": "string", "enum": ["verified", "fallback_template"] },
+        "options": { "type": "array", "items": { "type": "string" } },
+        "derived_numbers": { "type": "object" },
+        "labels": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "elapsed_ms": { "type": ["number", "null"], "minimum": 0 },
+    "created_at": { "type": "string", "minLength": 1 }
+  }
+}

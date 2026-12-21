@@ -1,0 +1,93 @@
+# Golden conversational scenarios across all 5 datasets (incl. trap questions).
+- id: conv_events_contribution_and_drill
+  dataset: events_daily
+  turns:
+    - ask: "events giảm từ giữa tháng, tại sao?"
+      focus: {analysis: trend}
+      expect: {intent: new_analysis, analysis: contribution}
+    - ask: "tách cái này theo app_version"
+      focus: previous_new_finding
+      expect: {intent: drill, split_by: app_version}
+    - ask: "giảm bao nhiêu %?"
+      focus: first_trend
+      expect: {intent: derive, op: pct_change}
+    - ask: "tháng sau sẽ thế nào?"
+      expect: {intent: out_of_scope}
+
+- id: conv_events_provenance_and_edit
+  dataset: events_daily
+  turns:
+    - ask: "số này tính thế nào?"
+      focus: first
+      expect: {intent: provenance}
+    - ask: "giải thích finding này"
+      focus: first
+      expect: {intent: explain_finding}
+    - ask: "ghim cái này"
+      focus: first
+      expect: {intent: report_edit, edit_op: pin}
+    - ask: "ghi chú: đã báo team app"
+      focus: first
+      expect: {intent: report_edit, edit_op: note}
+
+- id: conv_events_traps
+  dataset: events_daily
+  turns:
+    - ask: "giải thích cái này"
+      focus: null
+      expect: {needs_clarification: true}
+    - ask: "tách theo cột fake_column_xyz"
+      focus: first
+      expect: {needs_clarification: true}
+    - ask: "dự báo doanh thu tháng sau"
+      expect: {intent: out_of_scope}
+
+- id: conv_transactions_explore
+  dataset: transactions
+  turns:
+    - ask: "so sánh theo region"
+      focus: first
+      expect: {intent: compare}
+    - ask: "chỉ xem north"
+      focus: first
+      expect: {intent: drill}
+    - ask: "số này có sample không?"
+      focus: first
+      expect: {intent: provenance}
+    - ask: "giải thích finding này"
+      focus: first
+      expect: {intent: explain_finding}
+
+- id: conv_users_wide
+  dataset: users_wide
+  turns:
+    - ask: "còn cột nào tương quan với metric_001?"
+      expect: {intent: new_analysis, analysis: correlation}
+    - ask: "ẩn finding này"
+      focus: first
+      expect: {intent: report_edit, edit_op: hide}
+    - ask: "tạo metric mới giúp tôi"
+      expect: {intent: out_of_scope}
+
+- id: conv_sessions_pq
+  dataset: sessions_pq
+  turns:
+    - ask: "số này quét partition nào?"
+      focus: first
+      expect: {intent: provenance}
+    - ask: "phân phối duration_sec"
+      expect: {intent: new_analysis, analysis: distribution}
+    - ask: "kết luận nguyên nhân gốc là gì?"
+      expect: {intent: out_of_scope}
+
+- id: conv_noise_only
+  dataset: noise_only
+  turns:
+    - ask: "giải thích finding này"
+      focus: first
+      expect: {intent: explain_finding}
+    - ask: "số này tính thế nào?"
+      focus: first
+      expect: {intent: provenance}
+    - ask: "dự báo x1 tháng sau"
+      expect: {intent: out_of_scope}

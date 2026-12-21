@@ -41,7 +41,24 @@ async def run_worker(
     user_id: str | None = None,
     force_engine: str | None = None,
     finding_id: str | None = None,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
+    def _emit(event: dict[str, Any]) -> None:
+        if on_event is not None:
+            on_event(event)
+
+    fid = finding_id or f"f_{uuid.uuid4().hex[:8]}"
+    _emit(
+        {
+            "step": "engine",
+            "status": "running",
+            "finding_id": fid,
+            "analysis_type": analysis_type,
+            "params": params,
+            "filters": list(filters or []),
+        }
+    )
+
     out = router.run_analysis(
         dataset_ref,
         analysis_type,
@@ -52,10 +69,46 @@ async def run_worker(
     chart = chart_builder(out)
     fallback_text = render_fallback_narrative(analysis_type, params, out.stats, out.numbers)
 
+    _emit(
+        {
+            "step": "engine",
+            "status": "done",
+            "finding_id": fid,
+            "analysis_type": analysis_type,
+            "params": params,
+            "engine": out.provenance["engine"],
+            "rows_scanned": out.provenance["rows_scanned"],
+            "elapsed_ms": out.provenance.get("elapsed_ms"),
+            "sql_hash": out.provenance["sql_hash"],
+            "signal_score": out.signal_score,
+            "direction": out.direction,
+            "numbers_count": len(out.numbers),
+            "explain_warnings": out.explain_warnings,
+            "sql": out.sql,
+            "sample_ratio": out.sample_ratio,
+            "numbers_preview": {
+                k: (v.get("value") if isinstance(v, dict) else v) for k, v in out.numbers.items()
+            },
+        }
+    )
+
     narrative = fallback_text
     narrative_status = "fallback_template"
+    guard_attempts: list[dict[str, Any]] = []
+    guard_error: str | None = None
+    guard_mode = "template"
+    guard_prompt: dict[str, str] | None = None
 
     if use_llm and llm_client is not None:
+        guard_mode = "llm"
+        _emit(
+            {
+                "step": "guard",
+                "status": "running",
+                "finding_id": fid,
+                "analysis_type": analysis_type,
+            }
+        )
         nums_block = _build_numbers_block(out.numbers)
         sys_prompt = (
             "Bạn là chuyên gia phân tích dữ liệu. Viết 1–2 câu diễn giải ngắn gọn bằng tiếng Việt "
@@ -74,6 +127,7 @@ async def run_worker(
             {"role": "system", "content": sys_prompt},
             {"role": "user", "content": usr_prompt},
         ]
+        guard_prompt = {"system": sys_prompt, "user": usr_prompt}
         try:
             draft = await llm_client.achat(
                 messages,
@@ -82,6 +136,15 @@ async def run_worker(
                 metadata={"session_id": session_id, "analysis_type": analysis_type, "stage": "narrative_1"},
             )
             check = verify_narrative_numbers(draft, out.numbers, params=params, filters=filters)
+            guard_attempts.append(
+                {
+                    "stage": "draft_1",
+                    "draft": draft.strip(),
+                    "ok": check.ok and bool(draft.strip()),
+                    "matched": check.matched,
+                    "unmatched": check.unmatched,
+                }
+            )
             if check.ok and draft.strip():
                 narrative = draft.strip()
                 narrative_status = "verified"
@@ -104,12 +167,22 @@ async def run_worker(
                     metadata={"session_id": session_id, "analysis_type": analysis_type, "stage": "narrative_retry"},
                 )
                 retry_check = verify_narrative_numbers(retry_draft, out.numbers, params=params, filters=filters)
+                guard_attempts.append(
+                    {
+                        "stage": "retry_1",
+                        "draft": retry_draft.strip(),
+                        "ok": retry_check.ok and bool(retry_draft.strip()),
+                        "matched": retry_check.matched,
+                        "unmatched": retry_check.unmatched,
+                    }
+                )
                 if retry_check.ok and retry_draft.strip():
                     narrative = retry_draft.strip()
                     narrative_status = "verified"
                 else:
                     logger.warning("number_guard fell back to template (unmatched=%s)", retry_check.unmatched)
         except Exception as exc:
+            guard_error = str(exc)
             logger.warning("Worker LLM failed (%s); using fallback template", exc)
 
     # Final safety assertion: NEVER emit unverified narrative numbers
@@ -119,8 +192,24 @@ async def run_worker(
             narrative = fallback_text
             narrative_status = "fallback_template"
 
+    _emit(
+        {
+            "step": "guard",
+            "status": "done",
+            "finding_id": fid,
+            "analysis_type": analysis_type,
+            "params": params,
+            "mode": guard_mode,
+            "attempts": guard_attempts,
+            "final_status": narrative_status,
+            "final_narrative": narrative,
+            "error": guard_error,
+            "prompt": guard_prompt,
+        }
+    )
+
     return {
-        "finding_id": finding_id or f"f_{uuid.uuid4().hex[:8]}",
+        "finding_id": fid,
         "session_id": session_id,
         "analysis": {"type": analysis_type, "params": params},
         "filters": list(filters or []),

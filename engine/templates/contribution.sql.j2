@@ -1,0 +1,11 @@
+SELECT
+    COALESCE(CAST({{ dimension }} AS VARCHAR), '__NULL__') AS segment,
+    SUM(CASE WHEN CAST({{ time_col }} AS VARCHAR) < {{ split_at_literal }} THEN 1 ELSE 0 END) AS before_n,
+    SUM(CASE WHEN CAST({{ time_col }} AS VARCHAR) < {{ split_at_literal }} THEN CAST({{ measure }} AS DOUBLE) ELSE 0.0 END) AS before_sum,
+    SUM(CASE WHEN CAST({{ time_col }} AS VARCHAR) >= {{ split_at_literal }} THEN 1 ELSE 0 END) AS after_n,
+    SUM(CASE WHEN CAST({{ time_col }} AS VARCHAR) >= {{ split_at_literal }} THEN CAST({{ measure }} AS DOUBLE) ELSE 0.0 END) AS after_sum
+FROM {{ source }}
+{% if where_clause %}WHERE {{ where_clause }}{% endif %}
+GROUP BY 1
+ORDER BY (before_n + after_n) DESC
+LIMIT {{ max_segments | default(50) }}

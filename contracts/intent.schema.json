@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autoeda.local/contracts/intent.schema.json",
+  "title": "ConversationIntent",
+  "description": "Structured intent classified by the Intent Router via guided decoding.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["intent", "slots", "needs_clarification"],
+  "properties": {
+    "intent": {
+      "type": "string",
+      "enum": [
+        "explain_finding",
+        "provenance",
+        "derive",
+        "drill",
+        "compare",
+        "new_analysis",
+        "report_edit",
+        "out_of_scope"
+      ]
+    },
+    "slots": {
+      "type": "object",
+      "properties": {
+        "target_finding_id": { "type": ["string", "null"] },
+        "add_filters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["col", "op", "value"],
+            "properties": {
+              "col": { "type": "string" },
+              "op": { "type": "string", "enum": ["=", "!=", ">", ">=", "<", "<=", "in"] },
+              "value": {}
+            }
+          }
+        },
+        "split_by": { "type": ["string", "null"] },
+        "compare_dimension": { "type": ["string", "null"] },
+        "left_filters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["col", "op", "value"],
+            "properties": {
+              "col": { "type": "string" },
+              "op": { "type": "string", "enum": ["=", "!=", ">", ">=", "<", "<=", "in"] },
+              "value": {}
+            }
+          }
+        },
+        "right_filters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["col", "op", "value"],
+            "properties": {
+              "col": { "type": "string" },
+              "op": { "type": "string", "enum": ["=", "!=", ">", ">=", "<", "<=", "in"] },
+              "value": {}
+            }
+          }
+        },
+        "derive_op": {
+          "type": ["string", "null"],
+          "enum": ["diff", "pct_change", "ratio", "share", null]
+        },
+        "left_key": { "type": ["string", "null"] },
+        "right_key": { "type": ["string", "null"] },
+        "analysis_type": {
+          "type": ["string", "null"],
+          "enum": [
+            "distribution",
+            "correlation",
+            "segment_compare",
+            "anomaly",
+            "trend",
+            "contribution",
+            null
+          ]
+        },
+        "analysis_params": { "type": ["object", "null"] },
+        "edit_op": {
+          "type": ["string", "null"],
+          "enum": ["pin", "unpin", "hide", "unhide", "note", null]
+        },
+        "note_text": { "type": ["string", "null"] },
+        "refuse_reason": { "type": ["string", "null"] }
+      }
+    },
+    "needs_clarification": { "type": "boolean" },
+    "clarify_reason": { "type": ["string", "null"] }
+  }
+}

@@ -74,4 +74,19 @@ def render_fallback_narrative(
             f"({_fmt(numbers, 'pct_change')}%, CUSUM = {_fmt(numbers, 'cusum_score', 2)})."
         )
 
+    if analysis_type == "contribution":
+        top = stats.get("top_segment")
+        measure = params.get("measure", "")
+        dim = params.get("dimension", "")
+        split_at = params.get("split_at", "")
+        if not top:
+            return f"Không đủ dữ liệu phân rã {measure} theo {dim}."
+        return (
+            f"Phân rã {measure} theo {dim} trước/sau {split_at} "
+            f"(tổng đổi {_fmt(numbers, 'total_pct_change')}%, từ {_fmt(numbers, 'total_before')} sang {_fmt(numbers, 'total_after')}): "
+            f"nhóm {dim}={top['segment']} đóng góp lớn nhất ({_fmt(numbers, 'top_contribution_pct')}%, "
+            f"đổi từ {_fmt(numbers, 'top_before')} sang {_fmt(numbers, 'top_after')}). "
+            f"[Lưu ý: đây là phân rã đóng góp, không phải kết luận nhân quả.]"
+        )
+
     return "Đã hoàn thành phân tích."

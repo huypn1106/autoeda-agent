@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import argparse
 import os
+import time
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import pyarrow.parquet as pq
 import pymysql
@@ -60,6 +62,15 @@ TABLE_DDLS = {
 }
 
 
+def _rewrite_redirect_host(location: str, target_host: str) -> str:
+    """Rewrite Doris FE's internal Docker BE IP (e.g. 172.28.0.11:8040) to fe_host (127.0.0.1:8040)."""
+    parts = urlsplit(location)
+    if parts.hostname in (None, target_host, "localhost", "127.0.0.1"):
+        return location
+    netloc = f"{target_host}:{parts.port}" if parts.port else target_host
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
 def _stream_load_parquet(
     fe_host: str,
     http_port: int,
@@ -70,20 +81,31 @@ def _stream_load_parquet(
     password: str,
 ) -> None:
     url = f"http://{fe_host}:{http_port}/api/{db}/{table}/_stream_load"
+    label = f"autoeda_{table}_{parquet_file.stem}_{int(time.time() * 1000)}".replace("=", "_")
     headers = {
         "Expect": "100-continue",
         "format": "parquet",
-        "label": f"autoeda_{table}_{parquet_file.stem}_{parquet_file.parent.name}".replace("=", "_"),
+        "label": label,
     }
-    with parquet_file.open("rb") as fh:
-        resp = requests.put(
-            url,
-            headers=headers,
-            data=fh,
-            auth=(user, password),
-            allow_redirects=True,
-            timeout=120,
-        )
+    # Probe FE with allow_redirects=False so we can rewrite Docker internal BE IP to reachable host
+    resp = requests.put(
+        url,
+        headers=headers,
+        auth=(user, password),
+        allow_redirects=False,
+        timeout=30,
+    )
+    if resp.status_code in (301, 302, 303, 307, 308) and "Location" in resp.headers:
+        target_url = _rewrite_redirect_host(resp.headers["Location"], fe_host)
+        with parquet_file.open("rb") as fh:
+            resp = requests.put(
+                target_url,
+                headers=headers,
+                data=fh,
+                auth=(user, password),
+                allow_redirects=False,
+                timeout=120,
+            )
     body = resp.json()
     status = body.get("Status")
     if status not in ("Success", "Publish Timeout"):

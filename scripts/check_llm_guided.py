@@ -8,7 +8,10 @@ import time
 from pathlib import Path
 
 import jsonschema
+from dotenv import load_dotenv
 from openai import OpenAI
+
+load_dotenv()
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAN_SCHEMA = json.loads((ROOT / "contracts" / "plan.schema.json").read_text(encoding="utf-8"))

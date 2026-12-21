@@ -159,17 +159,19 @@ def verify_narrative_numbers(
     *,
     params: dict[str, Any] | None = None,
     filters: list[dict[str, Any]] | None = None,
+    extra_numbers: dict[str, Any] | None = None,
 ) -> GuardResult:
-    """Verify every number in narrative maps to a value in finding.numbers or whitelist."""
+    """Verify every number in narrative maps to a value in finding.numbers, extra_numbers, or whitelist."""
     ref_values: list[float] = []
-    for entry in numbers.values():
-        if isinstance(entry, dict) and entry.get("value") is not None:
-            ref_values.append(float(entry["value"]))
-            # Also allow unsigned magnitude when narrative says "giảm 25%" for "-25"
-            ref_values.append(abs(float(entry["value"])))
-        elif isinstance(entry, (int, float)):
-            ref_values.append(float(entry))
-            ref_values.append(abs(float(entry)))
+    for source in (numbers, extra_numbers or {}):
+        for entry in source.values():
+            if isinstance(entry, dict) and entry.get("value") is not None:
+                ref_values.append(float(entry["value"]))
+                # Also allow unsigned magnitude when narrative says "giảm 25%" for "-25"
+                ref_values.append(abs(float(entry["value"])))
+            elif isinstance(entry, (int, float)):
+                ref_values.append(float(entry))
+                ref_values.append(abs(float(entry)))
 
     whitelist = _build_whitelist_tokens(params, filters)
     cleaned = _mask_whitelisted_spans(narrative, whitelist)

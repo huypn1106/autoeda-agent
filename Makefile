@@ -1,12 +1,15 @@
 PYTHON ?= .venv/bin/python
 SCALE ?= small
 
-.PHONY: up up-obs down seed demo test eval codegen
+.PHONY: up up-litellm up-obs down seed demo test eval codegen
 
 up:
-	docker compose up -d postgres redis doris-fe doris-be litellm
+	docker compose up -d postgres redis doris-fe doris-be
 	@echo "Waiting for Doris FE before applying init_doris.sql..."
 	$(PYTHON) scripts/bootstrap_doris.py
+
+up-litellm:
+	docker compose up -d litellm
 
 up-obs:
 	docker compose --profile observability up -d

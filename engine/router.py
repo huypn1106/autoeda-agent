@@ -15,6 +15,7 @@ from .backends.duckdb_exact import DuckDBExactBackend
 from .backends.spark import SparkLocalBackend
 from .stats import (
     compute_anomaly_stats,
+    compute_contribution_stats,
     compute_correlation_stats,
     compute_distribution_stats,
     compute_segment_compare_stats,
@@ -152,6 +153,8 @@ class AnalysisOutput:
     direction: str
     provenance: dict[str, Any]
     explain_warnings: list[str]
+    sql: str = ""
+    sample_ratio: float = 1.0
 
 
 class EngineRouter:
@@ -383,6 +386,26 @@ class EngineRouter:
             )
             stats = compute_trend_stats(res.rows, approx=approx, sample_ratio=effective_sample)
 
+        elif analysis_type == "contribution":
+            time_col = _safe_ident(params["time_col"])
+            measure = _safe_ident(params["measure"])
+            dimension = _safe_ident(params["dimension"])
+            split_at = str(params["split_at"])
+            agg = params.get("agg", "mean")
+            sql = self._render(
+                "contribution.sql.j2",
+                source=source,
+                measure=measure,
+                dimension=dimension,
+                time_col=time_col,
+                split_at_literal=_format_literal(split_at),
+                where_clause=where_clause,
+            )
+            res, warnings = self._guard_and_execute(
+                backend, sql, rows_scanned=rows_scanned, sample_ratio=effective_sample, approx=approx
+            )
+            stats = compute_contribution_stats(res.rows, agg=agg, approx=approx, sample_ratio=effective_sample)
+
         else:
             raise ValueError(f"Unsupported analysis type: {analysis_type!r}")
 
@@ -403,6 +426,8 @@ class EngineRouter:
             direction=str(stats["direction"]),
             provenance=provenance,
             explain_warnings=warnings,
+            sql=res.sql,
+            sample_ratio=effective_sample,
         )
 
     def run_topk(

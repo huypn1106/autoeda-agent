@@ -22,7 +22,8 @@
         "correlation",
         "segment_compare",
         "anomaly",
-        "trend"
+        "trend",
+        "contribution"
       ]
     },
     "DistributionParams": {
@@ -77,6 +78,18 @@
         "grain": { "type": "string", "enum": ["hour", "day", "week"] }
       }
     },
+    "ContributionParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["time_col", "measure", "dimension", "split_at"],
+      "properties": {
+        "time_col": { "type": "string", "minLength": 1 },
+        "measure": { "type": "string", "minLength": 1 },
+        "dimension": { "type": "string", "minLength": 1 },
+        "split_at": { "type": "string", "minLength": 1 },
+        "agg": { "type": "string", "enum": ["sum", "mean"] }
+      }
+    },
     "PlannedAnalysis": {
       "type": "object",
       "additionalProperties": false,
@@ -89,7 +102,8 @@
             { "$ref": "#/$defs/CorrelationParams" },
             { "$ref": "#/$defs/SegmentCompareParams" },
             { "$ref": "#/$defs/AnomalyParams" },
-            { "$ref": "#/$defs/TrendParams" }
+            { "$ref": "#/$defs/TrendParams" },
+            { "$ref": "#/$defs/ContributionParams" }
           ]
         },
         "reason": { "type": "string", "minLength": 1 }

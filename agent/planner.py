@@ -65,6 +65,9 @@ class PlanValidationReport:
     accepted: list[dict[str, Any]]
     rejected: list[dict[str, Any]] = field(default_factory=list)
     total_proposed: int = 0
+    source: str = "heuristic"
+    error: str | None = None
+    debug: dict[str, Any] = field(default_factory=dict)
 
     @property
     def valid_rate(self) -> float:
@@ -225,7 +228,10 @@ def build_plan(
     session_id: str | None = None,
 ) -> PlanValidationReport:
     if not use_llm or llm_client is None:
-        return validate_plan(heuristic_fallback_plan(profile), profile)
+        rep = validate_plan(heuristic_fallback_plan(profile), profile)
+        rep.source = "heuristic"
+        rep.debug = {"profile_summary": _summarize_profile_for_prompt(profile), "attempts": 0}
+        return rep
 
     summary = _summarize_profile_for_prompt(profile)
     system_prompt = (
@@ -245,7 +251,7 @@ def build_plan(
     )
     user_prompt = f"Goal: {goal}\n\nProfile:\n{summary}"
     try:
-        raw_plan, _ = call_structured(
+        raw_plan, attempts = call_structured(
             llm_client,
             messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
             json_schema=GUIDED_PLAN_SCHEMA,
@@ -253,7 +259,24 @@ def build_plan(
             user_id=user_id,
             session_id=session_id,
         )
-        return validate_plan(raw_plan, profile)
+        rep = validate_plan(raw_plan, profile)
+        rep.source = "llm"
+        rep.debug = {
+            "system_prompt": system_prompt,
+            "user_prompt": user_prompt,
+            "raw_output": raw_plan,
+            "attempts": attempts,
+        }
+        return rep
     except Exception as exc:
         logger.warning("Planner LLM call failed (%s); falling back to heuristic plan", exc)
-        return validate_plan(heuristic_fallback_plan(profile), profile)
+        rep = validate_plan(heuristic_fallback_plan(profile), profile)
+        rep.source = "llm_fallback"
+        rep.error = str(exc)
+        rep.debug = {
+            "system_prompt": system_prompt,
+            "user_prompt": user_prompt,
+            "raw_output": None,
+            "attempts": 0,
+        }
+        return rep

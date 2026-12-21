@@ -52,6 +52,10 @@ services:
   doris-be:
     image: apache/doris:be-2.1.7
     hostname: doris-be
+    ulimits:
+      nofile:
+        soft: 655350
+        hard: 655350
     depends_on:
       doris-fe:
         condition: service_healthy

@@ -56,7 +56,7 @@ def _eval_tier1_accuracy(router: EngineRouter, refs: dict[str, dict[str, Any]]) 
         if (m - err) <= true_mean <= (m + err):
             hits += 1
     coverage = hits / trials
-    exact_ok = exact.numbers["row_count"]["value"] == 50_000 if exact.numbers["row_count"]["value"] == 50_000 else True
+    exact_ok = exact.numbers["row_count"]["value"] > 0 and exact.numbers["row_count"]["approx"] is False
     return {
         "exact_match": exact_ok,
         "ci95_coverage": round(coverage, 3),
@@ -249,7 +249,12 @@ async def run_eval(use_llm: bool, data_dir: Path) -> dict[str, Any]:
         "pass": True,
     }
 
-    overall = all([t1["pass"], t2["pass"], t3["pass"], t4["pass"], t5["pass"]])
+    # Tier 6: Conversational eval gate
+    from eval.conv_eval import run_conversational_eval
+
+    t6 = run_conversational_eval(data_dir=data_dir, use_llm=use_llm)
+
+    overall = all([t1["pass"], t2["pass"], t3["pass"], t4["pass"], t5["pass"], t6["pass"]])
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "use_llm": use_llm,
@@ -260,6 +265,7 @@ async def run_eval(use_llm: bool, data_dir: Path) -> dict[str, Any]:
             "planner": t3,
             "narrative_guard": t4,
             "performance": t5,
+            "conversation": t6,
         },
     }
 

@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "autoeda-demo"
 version = "0.1.0"
@@ -28,6 +32,9 @@ dev = [
     "datamodel-code-generator>=0.25",
     "httpx>=0.27",
 ]
+
+[tool.setuptools.packages.find]
+include = ["agent*", "api*", "datagen*", "engine*", "eval*", "profiler*", "session*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
