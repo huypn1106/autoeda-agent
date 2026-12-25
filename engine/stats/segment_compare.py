@@ -111,4 +111,5 @@ def compute_segment_compare_stats(
         "numbers": numbers,
         "signal_score": round(signal_score, 4),
         "direction": direction,
+        "is_empty": len(segments) == 0,
     }

@@ -44,7 +44,7 @@ def compute_anomaly_stats(
     sample_ratio: float = 1.0,
 ) -> dict[str, Any]:
     if not rows:
-        return {"points": [], "anomalies": [], "numbers": {}, "signal_score": 0.0, "direction": "flat"}
+        return {"points": [], "anomalies": [], "numbers": {}, "signal_score": 0.0, "direction": "flat", "is_empty": True}
 
     period = 24 if grain == "hour" else (7 if grain == "day" else 4)
     labels = [str(r["time_bucket"]) for r in rows]

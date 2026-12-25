@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
 import os
+import re
 import time
 import uuid
 from datetime import datetime, timezone
@@ -15,6 +17,7 @@ from agent.templates import render_fallback_narrative
 from agent.workers.base import run_worker
 from agent.workers.handlers import CHART_BUILDERS
 from engine.router import EngineRouter
+from mcp_data import CallerContext, MCPDataClient
 from report.service import ReportConflictError, ReportService
 from session.cache import ResultCache, make_result_cache_key
 from session.manager import SessionManager
@@ -29,6 +32,82 @@ from .writer import write_grounded_answer
 ENGINE_INTENTS = {"drill", "compare", "new_analysis"}
 
 
+def _finding_spec_key(
+    analysis_type: str,
+    params: dict[str, Any],
+    filters: list[dict[str, Any]] | None = None,
+) -> str:
+    norm_filters = sorted(
+        (filters or []),
+        key=lambda f: (str(f.get("col", "")), str(f.get("op", "")), json.dumps(f.get("value"), sort_keys=True, default=str)),
+    )
+    return json.dumps(
+        {"type": analysis_type, "params": params, "filters": norm_filters},
+        sort_keys=True,
+        default=str,
+    )
+
+
+def _find_existing_finding(
+    report: dict[str, Any],
+    analysis_type: str,
+    params: dict[str, Any],
+    filters: list[dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    target_key = _finding_spec_key(analysis_type, params, filters)
+    for h in report.get("hydrated_findings") or []:
+        f = h["finding"]
+        if _finding_spec_key(f["analysis"]["type"], f["analysis"].get("params") or {}, f.get("filters")) == target_key:
+            return f
+    return None
+
+
+def _resolve_clarify_continuation(user_text: str, report: dict[str, Any]) -> dict[str, Any] | None:
+    """Resume a prior clarify turn when the user picks one of its options (e.g. 'Dùng f_abc' or 'Dùng region')."""
+    turns = report.get("turns") or []
+    if not turns or (turns[-1].get("result") or {}).get("kind") != "clarify":
+        return None
+    m = re.match(r"^\s*(?:dùng|chọn|use)\s+([A-Za-z0-9_.-]+)\s*$", user_text.strip(), flags=re.IGNORECASE)
+    if not m:
+        return None
+    token = m.group(1)
+    prev_intent = copy.deepcopy(turns[-1].get("intent") or {})
+    prev_name = prev_intent.get("intent")
+    slots = prev_intent.setdefault("slots", {})
+    prev_intent["needs_clarification"] = False
+    prev_intent["clarify_reason"] = None
+
+    finding_ids = {h["finding_id"] for h in (report.get("hydrated_findings") or [])}
+    if token in finding_ids:
+        slots["target_finding_id"] = token
+        return prev_intent
+
+    col_names = {c["name"] for c in ((report.get("profile") or {}).get("columns") or [])}
+    if token in col_names:
+        if prev_name == "drill":
+            slots["split_by"] = token
+            return prev_intent
+        if prev_name == "compare":
+            slots["compare_dimension"] = token
+            return prev_intent
+        if prev_name == "new_analysis":
+            params = dict(slots.get("analysis_params") or {})
+            at = slots.get("analysis_type")
+            if at == "distribution":
+                params["column"] = token
+            elif at in ("segment_compare", "contribution"):
+                params["dimension"] = token
+            slots["analysis_params"] = params
+            return prev_intent
+
+    # Fallback: if previous clarify was asking for a missing filter category value
+    if prev_name == "drill" and (slots.get("add_filters") or []):
+        slots["add_filters"] = [{**slots["add_filters"][0], "value": token}]
+        return prev_intent
+
+    return None
+
+
 class ConversationOrchestrator:
     """Executes one conversational turn: context -> intent -> validate -> handler -> new version."""
 
@@ -38,6 +117,7 @@ class ConversationOrchestrator:
         report_service: ReportService,
         session_manager: SessionManager,
         router: EngineRouter,
+        data_client: MCPDataClient | None = None,
         cache: ResultCache | None = None,
         llm_client: LLMClient | None = None,
         confirm_row_threshold: int | None = None,
@@ -45,6 +125,7 @@ class ConversationOrchestrator:
         self.reports = report_service
         self.sessions = session_manager
         self.router = router
+        self.data_client = data_client or MCPDataClient(router=router)
         self.cache = cache or session_manager.cache
         self.llm_client = llm_client
         self.confirm_row_threshold = (
@@ -53,64 +134,50 @@ class ConversationOrchestrator:
             else int(os.getenv("CONFIRM_ROW_THRESHOLD", "1000000"))
         )
 
-    def _estimate_cost(self, dataset_ref: dict[str, Any]) -> dict[str, Any]:
-        backend = self.router.select_backend(dataset_ref)
-        try:
-            est_rows = backend.estimate_rows(dataset_ref)
-        except Exception:
-            est_rows = 0
-        return {"engine": backend.name, "estimated_rows": int(est_rows)}
+    def _estimate_cost(self, dataset_ref: dict[str, Any], *, user_id: str = "user_alice") -> dict[str, Any]:
+        return self.data_client.estimate_rows(
+            dataset_ref,
+            caller=CallerContext(user_id=user_id, agent_name="conversation_orchestrator"),
+        )
 
-    async def _run_engine_action(
+    def _resolve_engine_spec(
         self,
         *,
         report: dict[str, Any],
         intent_obj: dict[str, Any],
-        user_id: str,
-        use_llm: bool,
-        on_event: Callable[[dict[str, Any]], None] | None = None,
-    ) -> tuple[list[dict[str, Any]], str]:
+    ) -> tuple[str, dict[str, Any], list[dict[str, Any]], dict[str, Any] | None]:
+        """Resolve (analysis_type, params, filters, parent_finding) before dedup/execution."""
         intent = intent_obj["intent"]
         slots = intent_obj["slots"]
-        dataset_ref = report["dataset_ref"]
-        session_id = report["session_id"]
-        partitions = (report.get("profile") or {}).get("partitions_scanned", [])
-
         parent_finding = None
         if slots.get("target_finding_id"):
             parent_finding = self.reports.store.get_finding(report["report_id"], slots["target_finding_id"])
 
-        # Build worker spec strictly through existing session.drill / run_worker
+        cols = (report.get("profile") or {}).get("columns") or []
+        measures = [c["name"] for c in cols if c["role"] == "measure" and not c.get("is_constant")]
+        dims = [
+            c["name"]
+            for c in cols
+            if c["role"] == "dimension"
+            and not c.get("is_constant")
+            and (c.get("distinct_count", {}).get("value") or 0) <= 50
+        ]
+
         if intent == "drill" and parent_finding is not None:
-            try:
-                f = await self.sessions.drill(
-                    session_id,
-                    finding_id=parent_finding["finding_id"],
-                    add_filters=slots.get("add_filters") or [],
-                    split_by=slots.get("split_by"),
-                    use_llm=use_llm,
-                )
-                return [f], f["narrative"]
-            except KeyError:
-                atype = parent_finding["analysis"]["type"]
-                params = copy.deepcopy(parent_finding["analysis"]["params"])
-                filters = copy.deepcopy(parent_finding.get("filters", [])) + list(slots.get("add_filters") or [])
-                if slots.get("split_by") and atype == "anomaly":
-                    params["split_by"] = slots["split_by"]
-                f = await run_worker(
-                    analysis_type=atype,
-                    params=params,
-                    dataset_ref=dataset_ref,
-                    session_id=session_id,
-                    filters=filters,
-                    router=self.router,
-                    chart_builder=CHART_BUILDERS[atype],
-                    llm_client=self.llm_client if use_llm else None,
-                    use_llm=use_llm,
-                    user_id=user_id,
-                    on_event=on_event,
-                )
-                return [f], f["narrative"]
+            atype = parent_finding["analysis"]["type"]
+            params = copy.deepcopy(parent_finding["analysis"]["params"])
+            filters = copy.deepcopy(parent_finding.get("filters", [])) + list(slots.get("add_filters") or [])
+            split_by = slots.get("split_by")
+            if split_by:
+                if atype == "anomaly":
+                    params["split_by"] = split_by
+                else:
+                    # Do NOT silently drop split_by on trend/distribution/segment_compare
+                    measure = params.get("measure") or params.get("column") or (measures[0] if measures else None)
+                    if measure:
+                        atype = "segment_compare"
+                        params = {"measure": measure, "dimension": split_by, "agg": "mean"}
+            return atype, params, filters, parent_finding
 
         if intent == "compare":
             measure = None
@@ -119,24 +186,67 @@ class ConversationOrchestrator:
                 p = parent_finding["analysis"]["params"]
                 measure = p.get("measure") or p.get("column")
             if not measure:
-                cols = (report.get("profile") or {}).get("columns") or []
-                measures = [c["name"] for c in cols if c["role"] == "measure"]
                 measure = measures[0] if measures else None
-            if not dim:
-                cols = (report.get("profile") or {}).get("columns") or []
-                dims = [c["name"] for c in cols if c["role"] == "dimension" and not c.get("is_constant")]
-                dim = dims[0] if dims else None
+            if not dim and dims and measure:
+                # Prefer a dimension NOT already compared for this measure in the report
+                used_dims = {
+                    (h["finding"]["analysis"].get("params") or {}).get("dimension")
+                    for h in (report.get("hydrated_findings") or [])
+                    if h["finding"]["analysis"]["type"] == "segment_compare"
+                    and (h["finding"]["analysis"].get("params") or {}).get("measure") == measure
+                }
+                dim = next((d for d in dims if d not in used_dims), dims[0])
             if not measure or not dim:
                 raise ValueError("Missing measure or dimension for compare.")
             params = {"measure": measure, "dimension": dim, "agg": "mean"}
-            atype = "segment_compare"
             filters = list(slots.get("left_filters") or [])
-        elif intent == "new_analysis":
-            atype = str(slots["analysis_type"])
-            params = dict(slots.get("analysis_params") or {})
-            filters = []
-        else:
-            raise ValueError(f"Unsupported engine intent: {intent!r}")
+            return "segment_compare", params, filters, parent_finding
+
+        if intent == "new_analysis":
+            return (
+                str(slots["analysis_type"]),
+                dict(slots.get("analysis_params") or {}),
+                [],
+                parent_finding,
+            )
+
+        raise ValueError(f"Unsupported engine intent: {intent!r}")
+
+    async def _run_engine_action(
+        self,
+        *,
+        report: dict[str, Any],
+        intent_obj: dict[str, Any],
+        user_id: str,
+        use_llm: bool,
+        resolved_spec: tuple[str, dict[str, Any], list[dict[str, Any]], dict[str, Any] | None] | None = None,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> tuple[list[dict[str, Any]], str]:
+        dataset_ref = report["dataset_ref"]
+        session_id = report["session_id"]
+        partitions = (report.get("profile") or {}).get("partitions_scanned", [])
+
+        atype, params, filters, parent_finding = resolved_spec or self._resolve_engine_spec(
+            report=report, intent_obj=intent_obj
+        )
+
+        # Keep session.drill path for pure anomaly drill when session is in memory
+        if (
+            intent_obj["intent"] == "drill"
+            and parent_finding is not None
+            and atype == parent_finding["analysis"]["type"]
+        ):
+            try:
+                f = await self.sessions.drill(
+                    session_id,
+                    finding_id=parent_finding["finding_id"],
+                    add_filters=intent_obj["slots"].get("add_filters") or [],
+                    split_by=intent_obj["slots"].get("split_by"),
+                    use_llm=use_llm,
+                )
+                return [f], f["narrative"]
+            except KeyError:
+                pass
 
         cache_key = make_result_cache_key(dataset_ref, atype, params, filters, partitions)
         cached = self.cache.get(cache_key)
@@ -152,7 +262,7 @@ class ConversationOrchestrator:
                 dataset_ref=dataset_ref,
                 session_id=session_id,
                 filters=filters,
-                router=self.router,
+                data_client=self.data_client,
                 chart_builder=CHART_BUILDERS[atype],
                 llm_client=self.llm_client if use_llm else None,
                 use_llm=use_llm,
@@ -203,17 +313,21 @@ class ConversationOrchestrator:
         ctx = build_turn_context(report, focus_finding_id=focus_finding_id)
         _emit({"step": "conv_context", "status": "done", "focus_finding_id": focus_finding_id, "recent_turns": len(ctx["recent_turns"])})
 
-        # 2. Intent Router
+        # 2. Intent Router (first check if user is picking an option from a prior clarify turn)
         _emit({"step": "conv_intent", "status": "running", "user_text": user_text})
-        raw_intent, intent_debug = await asyncio.to_thread(
-            route_intent,
-            user_text,
-            ctx,
-            llm_client=self.llm_client if use_llm else None,
-            use_llm=use_llm,
-            user_id=user_id,
-            session_id=report["session_id"],
-        )
+        resumed = _resolve_clarify_continuation(user_text, report)
+        if resumed is not None:
+            raw_intent, intent_debug = resumed, {"source": "clarify_resume", "attempts": 0}
+        else:
+            raw_intent, intent_debug = await asyncio.to_thread(
+                route_intent,
+                user_text,
+                ctx,
+                llm_client=self.llm_client if use_llm else None,
+                use_llm=use_llm,
+                user_id=user_id,
+                session_id=report["session_id"],
+            )
         _emit({"step": "conv_intent", "status": "done", "intent": raw_intent, "debug": intent_debug})
 
         # 3. Validate slots against profile + report
@@ -222,7 +336,8 @@ class ConversationOrchestrator:
             user_text=user_text,
             report=report,
             focus_finding_id=focus_finding_id,
-            router=self.router,
+            data_client=self.data_client,
+            user_id=user_id,
         )
         chip = build_action_chip(intent_obj)
         _emit({"step": "conv_validate", "status": "done", "intent": intent_obj, "chip": chip, "options": clarify_options})
@@ -277,10 +392,18 @@ class ConversationOrchestrator:
                     "options": list((f.get("numbers") or {}).keys())[:4],
                 }
         elif intent_name == "explain_finding":
-            f = self.reports.store.get_finding(report_id, slots["target_finding_id"])
-            assert f is not None
-            fb = f.get("narrative") or render_fallback_narrative(
-                f["analysis"]["type"], f["analysis"]["params"], {}, f.get("numbers") or {}
+            f = (
+                self.reports.store.get_finding(report_id, slots["target_finding_id"])
+                if slots.get("target_finding_id")
+                else None
+            )
+            fb = (
+                f.get("narrative")
+                or render_fallback_narrative(
+                    f["analysis"]["type"], f["analysis"]["params"], {}, f.get("numbers") or {}
+                )
+                if f is not None
+                else (report.get("summary") or {}).get("text", "")
             )
             answer, n_status, attempts = await write_grounded_answer(
                 question=user_text,
@@ -292,13 +415,21 @@ class ConversationOrchestrator:
                 user_id=user_id,
                 session_id=report["session_id"],
             )
-            _emit({"step": "guard", "status": "done", "finding_id": f["finding_id"], "attempts": attempts, "final_status": n_status})
-            labels = ["explain"]
-            if f["analysis"]["type"] == "contribution":
+            _emit(
+                {
+                    "step": "guard",
+                    "status": "done",
+                    "finding_id": f["finding_id"] if f else None,
+                    "attempts": attempts,
+                    "final_status": n_status,
+                }
+            )
+            labels = ["report_qa" if f is None or slots.get("scope") == "report" else "explain"]
+            if f and f["analysis"]["type"] == "contribution":
                 labels.append("non_causal")
             result = {
                 "kind": "answer",
-                "finding_ids": [f["finding_id"]],
+                "finding_ids": [f["finding_id"]] if f else [],
                 "answer": answer,
                 "narrative_status": n_status,
                 "labels": labels,
@@ -327,7 +458,22 @@ class ConversationOrchestrator:
                 "labels": ["report_edit", op],
             }
         elif intent_name in ENGINE_INTENTS:
-            if not allow_engine:
+            resolved_spec = self._resolve_engine_spec(report=report, intent_obj=intent_obj)
+            spec_type, spec_params, spec_filters, _ = resolved_spec
+            existing = _find_existing_finding(report, spec_type, spec_params, spec_filters)
+            if existing is not None:
+                # Avoid regenerating a duplicate chart/card or bumping version unnecessarily
+                labels = ["existing_finding", spec_type]
+                if spec_type == "contribution":
+                    labels.append("non_causal")
+                result = {
+                    "kind": "answer",
+                    "finding_ids": [existing["finding_id"]],
+                    "answer": f"Phân tích này đã có trong report tại {existing['finding_id']} (không tạo chart trùng): {existing['narrative']}",
+                    "narrative_status": existing.get("narrative_status", "verified"),
+                    "labels": labels,
+                }
+            elif not allow_engine:
                 result = {
                     "kind": "refused",
                     "finding_ids": [],
@@ -336,7 +482,7 @@ class ConversationOrchestrator:
                     "labels": ["engine_disabled"],
                 }
             else:
-                cost = self._estimate_cost(report["dataset_ref"])
+                cost = self._estimate_cost(report["dataset_ref"], user_id=user_id)
                 action["cost"] = cost
                 if cost["estimated_rows"] > self.confirm_row_threshold:
                     action["requires_confirmation"] = True
@@ -367,6 +513,7 @@ class ConversationOrchestrator:
                         intent_obj=intent_obj,
                         user_id=user_id,
                         use_llm=use_llm,
+                        resolved_spec=resolved_spec,
                         on_event=_emit,
                     )
                     updated_report = self.reports.append_findings(

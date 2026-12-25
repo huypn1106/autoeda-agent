@@ -34,7 +34,7 @@ dev = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["agent*", "api*", "datagen*", "engine*", "eval*", "profiler*", "session*"]
+include = ["agent*", "api*", "context*", "datagen*", "engine*", "eval*", "mcp_data*", "profiler*", "session*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

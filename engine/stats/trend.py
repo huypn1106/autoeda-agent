@@ -13,7 +13,7 @@ def compute_trend_stats(
     sample_ratio: float = 1.0,
 ) -> dict[str, Any]:
     if len(rows) < 4:
-        return {"points": [], "numbers": {}, "signal_score": 0.0, "direction": "flat", "change_point": None}
+        return {"points": [], "numbers": {}, "signal_score": 0.0, "direction": "flat", "change_point": None, "is_empty": len(rows) == 0}
 
     labels = [str(r["time_bucket"]) for r in rows]
     values = [float(r.get(metric_col) or 0.0) for r in rows]

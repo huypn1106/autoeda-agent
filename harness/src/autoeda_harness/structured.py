@@ -34,6 +34,7 @@ def call_structured(
     schema_name: str,
     model_cls: type[T] | None = None,
     max_retries: int = 2,
+    role: str | None = None,
     user_id: str | None = None,
     session_id: str | None = None,
 ) -> tuple[dict[str, Any] | T, int]:
@@ -55,6 +56,7 @@ def call_structured(
     for attempt in range(1, max_retries + 2):
         raw = client.chat(
             convo,
+            role=role,
             temperature=0.0,
             response_format=response_format,
             user_id=user_id,

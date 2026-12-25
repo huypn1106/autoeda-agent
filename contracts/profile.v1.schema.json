@@ -21,6 +21,7 @@
     "row_count": { "type": "integer", "minimum": 0 },
     "row_count_exact": { "type": "boolean" },
     "sample_ratio": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+    "sample_method": { "type": ["string", "null"] },
     "partitions_scanned": {
       "type": "array",
       "items": { "type": "string" }

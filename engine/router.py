@@ -415,6 +415,8 @@ class EngineRouter:
             "rows_scanned": int(res.rows_scanned),
             "cache_hit": False,
             "elapsed_ms": round(res.elapsed_ms, 2),
+            "sql": res.sql,
+            "sample_method": "bernoulli" if effective_sample < 1.0 else "none",
         }
         return AnalysisOutput(
             analysis_type=analysis_type,

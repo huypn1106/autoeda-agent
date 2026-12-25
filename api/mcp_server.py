@@ -9,11 +9,15 @@ import json
 import os
 from typing import Any
 
+from autoeda_harness.config import get_settings
+from autoeda_harness.gateway import AIGateway
 from autoeda_harness.llm_client import LLMClient
+from autoeda_harness.tracing import AuditCollector
 
 from agent.pipeline import analyze as run_analyze
 from conversation.orchestrator import ConversationOrchestrator
 from engine.router import EngineRouter
+from mcp_data import CallerContext, MCPDataClient
 from profiler.profiler import DatasetProfiler
 from report.service import ReportService
 from session.cache import ResultCache
@@ -24,25 +28,54 @@ def create_mcp_server() -> Any:
     from mcp.server.fastmcp import FastMCP  # type: ignore
 
     mcp = FastMCP("autoeda-mvp")
+    settings = get_settings()
+    gateway = AIGateway.from_settings(settings)
+    audit_collector = AuditCollector()
     router = EngineRouter(data_dir=os.getenv("DATA_DIR", "data"))
     profiler = DatasetProfiler(router=router)
+    data_client = MCPDataClient(router=router, profiler=profiler)
     cache = ResultCache()
-    llm_client = LLMClient()
-    sessions = SessionManager(router=router, profiler=profiler, cache=cache, llm_client=llm_client)
+    llm_client = LLMClient(settings=settings, gateway=gateway, audit=audit_collector)
+    sessions = SessionManager(router=router, profiler=profiler, data_client=data_client, cache=cache, llm_client=llm_client)
     reports = ReportService()
     conversations = ConversationOrchestrator(
         report_service=reports,
         session_manager=sessions,
         router=router,
+        data_client=data_client,
         cache=cache,
         llm_client=llm_client,
     )
 
     @mcp.tool()
-    def profile(dataset_ref: dict[str, Any], force_refresh: bool = False) -> str:
-        """Compute Profile JSON v1 (3 levels, error metadata) for a Doris or Parquet dataset_ref."""
-        doc = profiler.profile(dataset_ref, force_refresh=force_refresh)
+    def profile(dataset_ref: dict[str, Any], force_refresh: bool = False, user_id: str = "user_alice") -> str:
+        """Data API: compute Profile JSON v1 via the governed MCP Data layer."""
+        doc = data_client.profile(
+            dataset_ref,
+            caller=CallerContext(user_id=user_id, agent_name="mcp_external"),
+            force_refresh=force_refresh,
+        )
         return json.dumps(doc, ensure_ascii=False)
+
+    @mcp.tool()
+    def topk(dataset_ref: dict[str, Any], column: str, k: int = 10, user_id: str = "user_alice") -> str:
+        """Data API: fetch top-k values for a column via the governed MCP Data layer."""
+        rows = data_client.topk(
+            dataset_ref,
+            column,
+            caller=CallerContext(user_id=user_id, agent_name="mcp_external"),
+            k=k,
+        )
+        return json.dumps(rows, ensure_ascii=False)
+
+    @mcp.tool()
+    def estimate_rows(dataset_ref: dict[str, Any], user_id: str = "user_alice") -> str:
+        """Data API: estimate scanned rows and selected engine via the governed MCP Data layer."""
+        info = data_client.estimate_rows(
+            dataset_ref,
+            caller=CallerContext(user_id=user_id, agent_name="mcp_external"),
+        )
+        return json.dumps(info, ensure_ascii=False)
 
     @mcp.tool()
     async def analyze(
@@ -59,6 +92,7 @@ def create_mcp_server() -> Any:
             use_llm=use_llm,
             router=router,
             profiler=profiler,
+            data_client=data_client,
             llm_client=llm_client if use_llm else None,
         )
         rep = reports.create_from_session(res, user_id=user_id)

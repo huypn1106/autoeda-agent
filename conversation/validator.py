@@ -5,6 +5,7 @@ import copy
 from typing import Any
 
 from engine.router import EngineRouter
+from mcp_data import CallerContext, MCPDataClient
 
 NEEDS_TARGET_INTENTS = {"explain_finding", "provenance", "derive", "drill", "report_edit"}
 DEICTIC_HINTS = ("cái này", "finding này", "nó", "số này", "nhóm này", "chỗ này", "this finding", "this one")
@@ -22,20 +23,26 @@ def _category_exists(
     value: Any,
     col_info: dict[str, Any],
     dataset_ref: dict[str, Any] | None,
-    router: EngineRouter | None,
+    data_client: MCPDataClient | None,
+    user_id: str = "user_alice",
 ) -> bool:
     top_k = col_info.get("top_k") or []
     if top_k:
         known = {str(item["value"]).lower() for item in top_k}
         if str(value).lower() in known:
             return True
-    if router is not None and dataset_ref is not None:
+    if data_client is not None and dataset_ref is not None:
         try:
-            rows = router.run_topk(dataset_ref, col_info["name"], k=100)
+            rows = data_client.topk(
+                dataset_ref,
+                col_info["name"],
+                caller=CallerContext(user_id=user_id, agent_name="conversation_validator"),
+                k=100,
+            )
             return str(value).lower() in {str(r["value"]).lower() for r in rows}
         except Exception:
             return False
-    # If no top_k and no router provided, allow non-empty string
+    # If no top_k and no data_client provided, allow non-empty string
     return bool(str(value).strip())
 
 
@@ -46,6 +53,8 @@ def validate_intent(
     report: dict[str, Any],
     focus_finding_id: str | None = None,
     router: EngineRouter | None = None,
+    data_client: MCPDataClient | None = None,
+    user_id: str = "user_alice",
 ) -> tuple[dict[str, Any], list[str]]:
     """Validate & enrich intent slots against report findings and profile.
 
@@ -64,6 +73,7 @@ def validate_intent(
     hydrated = report.get("hydrated_findings") or []
     finding_ids = [h["finding_id"] for h in hydrated]
     finding_map = {h["finding_id"]: h["finding"] for h in hydrated}
+    effective_data_client = data_client or (MCPDataClient(router=router) if router is not None else None)
 
     # Resolve target_finding_id strictly from focus (or explicit valid id in report)
     target = slots.get("target_finding_id")
@@ -74,19 +84,39 @@ def validate_intent(
     slots["target_finding_id"] = target
 
     text_low = user_text.lower()
-    if intent in NEEDS_TARGET_INTENTS and target is None:
-        # Ask for clarification if user refers deictically ("cái này") or report has >1 findings
-        if any(h in text_low for h in DEICTIC_HINTS) or len(finding_ids) != 1:
+    is_report_scope = intent == "explain_finding" and slots.get("scope") == "report"
+    has_deictic = any(h in text_low for h in DEICTIC_HINTS)
+    visible_hydrated = [h for h in hydrated if not h.get("hidden")]
+
+    if intent in NEEDS_TARGET_INTENTS and target is None and not is_report_scope:
+        if has_deictic:
+            # Explicit ambiguous reference ("cái này", "nó", "finding này") with no focus -> ask user
             intent_obj["needs_clarification"] = True
-            intent_obj["clarify_reason"] = "Chưa rõ bạn đang hỏi về finding nào. Hãy chọn 1 card (focus) hoặc chọn bên dưới."
+            intent_obj["clarify_reason"] = "Chưa rõ bạn đang hỏi về finding nào. Chọn một biểu đồ bên dưới hoặc nói rõ hơn."
             opts = [
                 f"{h['finding_id']}: {h['finding']['analysis']['type']}"
-                for h in hydrated[:4]
-                if not h.get("hidden")
+                for h in visible_hydrated[:4]
             ]
             return intent_obj, opts
-        slots["target_finding_id"] = finding_ids[0]
-        target = finding_ids[0]
+        if intent == "explain_finding":
+            # General explanation with no focus -> answer across the whole report
+            slots["scope"] = "report"
+            is_report_scope = True
+        elif intent in ("drill", "provenance", "derive") and visible_hydrated:
+            # Non-deictic action without focus -> default cleanly to top visible finding
+            slots["target_finding_id"] = visible_hydrated[0]["finding_id"]
+            target = slots["target_finding_id"]
+        elif len(finding_ids) == 1:
+            slots["target_finding_id"] = finding_ids[0]
+            target = finding_ids[0]
+        else:
+            intent_obj["needs_clarification"] = True
+            intent_obj["clarify_reason"] = "Hãy chọn biểu đồ bạn muốn chỉnh sửa bên dưới."
+            opts = [
+                f"{h['finding_id']}: {h['finding']['analysis']['type']}"
+                for h in visible_hydrated[:4]
+            ]
+            return intent_obj, opts
 
     if intent_obj.get("needs_clarification"):
         opts = _extract_profile_options(profile, prefer_role="dimension", limit=4)
@@ -105,7 +135,7 @@ def validate_intent(
             col_info = col_map[col]
             val = f.get("value")
             if col_info["role"] == "dimension" and f.get("op", "=") in ("=", "!="):
-                if not _category_exists(val, col_info, dataset_ref, router):
+                if not _category_exists(val, col_info, dataset_ref, effective_data_client, user_id=user_id):
                     top_vals = [str(tk["value"]) for tk in (col_info.get("top_k") or [])[:4]]
                     intent_obj["needs_clarification"] = True
                     intent_obj["clarify_reason"] = f"Giá trị '{val}' không tìm thấy trong cột '{col}'."

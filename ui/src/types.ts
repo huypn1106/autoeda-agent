@@ -58,6 +58,9 @@ export interface Finding {
     rows_scanned: number;
     cache_hit: boolean;
     elapsed_ms?: number | null;
+    sql?: string | null;
+    sample_method?: string | null;
+    model?: string | null;
   };
 }
 
@@ -239,6 +242,7 @@ export interface ReportResponse {
   user_id: string;
   dataset_ref: DatasetRef;
   summary: { text: string; narrative_status: "verified" | "fallback_template" };
+  profile?: SessionResponse["profile"];
   hydrated_findings: HydratedFindingEntry[];
   notes: ReportNote[];
   versions: ReportVersionMeta[];

@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .base import Backend, PlanInfo, QueryResult, compute_sql_hash
+from .base import Backend, PlanInfo, QueryResult, compute_sql_hash, validate_read_only_sql
 from .duckdb_exact import resolve_parquet_path
 
 
@@ -55,6 +55,7 @@ class SparkLocalBackend(Backend):
         sample_ratio: float = 1.0,
         approx: bool = True,
     ) -> QueryResult:
+        validate_read_only_sql(sql)
         spark = self._get_spark()
         t0 = time.perf_counter()
         df = spark.sql(sql)
@@ -75,6 +76,7 @@ class SparkLocalBackend(Backend):
         )
 
     def explain(self, sql: str) -> PlanInfo:
+        validate_read_only_sql(sql)
         spark = self._get_spark()
         df = spark.sql(f"EXPLAIN EXTENDED {sql}")
         raw_plan = "\n".join(str(r[0]) for r in df.collect())

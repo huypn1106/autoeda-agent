@@ -22,6 +22,10 @@ def render_fallback_narrative(
 ) -> str:
     if analysis_type == "distribution":
         col = params.get("column", "")
+        if stats.get("is_empty"):
+            return f"Không có dữ liệu khớp bộ lọc (0 dòng) cho cột {col}."
+        if stats.get("all_null"):
+            return f"Cột {col} toàn bộ là giá trị null trên {_fmt(numbers, 'row_count', 0)} dòng."
         return (
             f"Cột {col} có {_fmt(numbers, 'row_count', 0)} dòng "
             f"(trung bình {_fmt(numbers, 'mean')}, trung vị {_fmt(numbers, 'median')}, "

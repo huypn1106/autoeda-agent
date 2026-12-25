@@ -9,7 +9,7 @@ from urllib.parse import unquote, urlparse
 
 import duckdb
 
-from .base import Backend, PlanInfo, QueryResult, compute_sql_hash
+from .base import Backend, PlanInfo, QueryResult, compute_sql_hash, validate_read_only_sql
 
 
 def resolve_parquet_path(raw_path: str, base_dir: Path | None = None) -> str:
@@ -34,9 +34,10 @@ class DuckDBExactBackend(Backend):
     name = "duckdb"
     supports_approx = False
 
-    def __init__(self, data_dir: Path | str = "data", db_path: str = ":memory:") -> None:
+    def __init__(self, data_dir: Path | str = "data", db_path: str = ":memory:", *, max_result_rows: int = 50_000) -> None:
         self.data_dir = Path(data_dir).resolve()
-        self.con = duckdb.connect(db_path)
+        self.max_result_rows = max_result_rows
+        self.con = duckdb.connect(db_path) if db_path == ":memory:" else duckdb.connect(db_path, read_only=True)
 
     def _source_for_ref(self, dataset_ref: dict[str, Any]) -> str:
         kind = dataset_ref["kind"]
@@ -65,10 +66,15 @@ class DuckDBExactBackend(Backend):
         sample_ratio: float = 1.0,
         approx: bool = False,
     ) -> QueryResult:
+        validate_read_only_sql(sql)
         t0 = time.perf_counter()
         rel = self.con.execute(sql)
         cols = [d[0] for d in (rel.description or [])]
-        raw_rows = rel.fetchall()
+        raw_rows = rel.fetchmany(self.max_result_rows + 1)
+        if len(raw_rows) > self.max_result_rows:
+            raise ValueError(
+                f"Query returned more than max_result_rows={self.max_result_rows}; add aggregation or LIMIT."
+            )
         elapsed_ms = (time.perf_counter() - t0) * 1000
         rows = [dict(zip(cols, r)) for r in raw_rows]
         return QueryResult(
@@ -84,6 +90,7 @@ class DuckDBExactBackend(Backend):
         )
 
     def explain(self, sql: str) -> PlanInfo:
+        validate_read_only_sql(sql)
         rows = self.con.execute(f"EXPLAIN {sql}").fetchall()
         raw_plan = "\n".join(str(r[1]) if len(r) > 1 else str(r[0]) for r in rows)
         is_full_scan = "SEQ_SCAN" in raw_plan.upper() or "READ_PARQUET" in raw_plan.upper()

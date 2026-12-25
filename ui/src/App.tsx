@@ -75,7 +75,8 @@ export function App() {
     const rep: ReportResponse = await resp.json();
     setReport(rep);
     setReportDiff(null);
-    setFocusFindingId(rep.hydrated_findings[0]?.finding_id ?? null);
+    // Default to whole-report chat so users can ask freely without having to pick a card first
+    setFocusFindingId(null);
     setSideTab("chat");
     setSideOpen(true);
   };
@@ -137,7 +138,8 @@ export function App() {
             const sess = payload as SessionResponse;
             setSession(sess);
             if (sess.trace) setTrace(sess.trace);
-            setSelectedStep("synthesize");
+            // Collapse stepper detail once finished so charts appear immediately above the fold
+            setSelectedStep(null);
             await createReportForSession(sess);
           } else if (eventName === "error") {
             throw new Error(payload.detail ?? "Streaming analysis failed");
@@ -151,8 +153,9 @@ export function App() {
     }
   };
 
-  const handleAskReport = async (question: string) => {
+  const handleAskReport = async (question: string, overrideFocusId?: string | null) => {
     if (!report) return;
+    const effectiveFocus = overrideFocusId !== undefined ? overrideFocusId : focusFindingId;
     setAsking(true);
     setError(null);
     setSideOpen(true);
@@ -163,7 +166,7 @@ export function App() {
         body: JSON.stringify({
           user_text: question,
           base_version: report.version,
-          focus_finding_id: focusFindingId,
+          focus_finding_id: effectiveFocus,
           use_llm: useLlm,
         }),
       });
@@ -198,7 +201,12 @@ export function App() {
             setReport(newRep);
             setReportDiff(null);
             const createdIds: string[] = payload.turn?.result?.finding_ids ?? [];
-            if (payload.turn?.result?.kind === "new_findings" && createdIds.length > 0) {
+            const kind: string | undefined = payload.turn?.result?.kind;
+            const labels: string[] = payload.turn?.result?.labels ?? [];
+            if (
+              createdIds.length > 0 &&
+              (kind === "new_findings" || labels.includes("existing_finding"))
+            ) {
               setFocusFindingId(createdIds[0]);
             }
           } else if (eventName === "error") {
@@ -546,7 +554,11 @@ export function App() {
                   notes={entry.notes}
                   isFocused={focusFindingId === entry.finding_id}
                   guardTrace={guardTraceByFinding[entry.finding_id]}
-                  onFocus={() => setFocusFindingId(entry.finding_id)}
+                  onFocus={() => {
+                    setFocusFindingId(entry.finding_id);
+                    setSideTab("chat");
+                    setSideOpen(true);
+                  }}
                   onPatch={report ? (opts) => handlePatchFinding(entry.finding_id, opts) : undefined}
                   onDrill={handleDrill}
                 />
@@ -568,21 +580,21 @@ export function App() {
           <span className="dbg-edge-count">{trace.length}</span>
         </button>
       ) : (
-        <aside className="side-pane">
+        <aside className={`side-pane ${sideTab === "chat" ? "side-pane-light" : "side-pane-dark"}`}>
           <div className="side-tabs">
             <button
               type="button"
               className={`side-tab-btn ${sideTab === "chat" ? "active" : ""}`}
               onClick={() => setSideTab("chat")}
             >
-              Chat Report {report ? `(${report.turns.length})` : ""}
+              Hỏi đáp {report ? `(${report.turns.length})` : ""}
             </button>
             <button
               type="button"
               className={`side-tab-btn ${sideTab === "debug" ? "active" : ""}`}
               onClick={() => setSideTab("debug")}
             >
-              Debug Trace ({trace.length})
+              Debug ({trace.length})
             </button>
             <button
               type="button"
@@ -600,6 +612,7 @@ export function App() {
                 report={report}
                 focusFindingId={focusFindingId}
                 asking={asking}
+                onSelectFocus={(fid) => setFocusFindingId(fid)}
                 onClearFocus={() => setFocusFindingId(null)}
                 onAsk={handleAskReport}
                 onConfirmTurn={handleConfirmTurn}

@@ -2,12 +2,25 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+import re
 from typing import Any
 
+from autoeda_harness.gateway import contains_pii
 from engine.router import EngineRouter, _safe_ident, build_where_clause
 
 from .roles import infer_column_role, is_numeric_dtype
 from .store import ContextSink, ProfileStore, make_profile_key
+
+_SENSITIVE_COL_RE = re.compile(
+    r"(phone|mobile|tel|email|mail|cccd|cmnd|ssn|passport|address|addr|password|secret|token|note|comment|message|remark)",
+    re.IGNORECASE,
+)
+
+
+def is_sensitive_column(name: str, pii_columns: set[str] | None = None) -> bool:
+    if pii_columns and name.lower() in {c.lower() for c in pii_columns}:
+        return True
+    return bool(_SENSITIVE_COL_RE.search(name))
 
 
 def _detect_missing_dates(partitions: list[str]) -> list[str]:
@@ -50,6 +63,7 @@ class DatasetProfiler:
         force_refresh: bool = False,
         force_engine: str | None = None,
         max_exact_topk: int = 8,
+        pii_columns: set[str] | None = None,
     ) -> dict[str, Any]:
         backend = self.router.select_backend(dataset_ref, force_engine=force_engine)
         partitions = backend.list_partitions(dataset_ref, partition_col="dt")
@@ -122,7 +136,8 @@ class DatasetProfiler:
                         "p95": {"value": float(p95) if p95 is not None else None, "approx": approx, "error": rel_err if approx else 0.0, "error_unit": "rank"},
                     }
 
-                if role == "dimension" and distinct_val <= 50 and non_null > 0 and len(cols) <= 60:
+                sensitive_col = is_sensitive_column(col_name, pii_columns)
+                if role == "dimension" and not sensitive_col and distinct_val <= 50 and non_null > 0 and len(cols) <= 60:
                     tk_rows = self.router.run_topk(dataset_ref, col_name, k=max_exact_topk, force_engine=backend.name)
                     top_k = [
                         {
@@ -131,10 +146,17 @@ class DatasetProfiler:
                             "share": round(item["count"] / row_count, 4) if row_count > 0 else 0.0,
                         }
                         for item in tk_rows
+                        if not contains_pii(str(item["value"]))
                     ]
 
                 min_raw = row.get(f"min_{idx}")
                 max_raw = row.get(f"max_{idx}")
+                redact_minmax = (not is_numeric_dtype(dtype)) and (
+                    sensitive_col
+                    or role == "id"
+                    or (min_raw is not None and contains_pii(str(min_raw)))
+                    or (max_raw is not None and contains_pii(str(max_raw)))
+                )
                 col_profiles.append(
                     {
                         "name": col_name,
@@ -148,8 +170,24 @@ class DatasetProfiler:
                             "error_unit": "rel",
                         },
                         "is_constant": is_const,
-                        "min_value": (float(min_raw) if is_numeric_dtype(dtype) and min_raw is not None else (str(min_raw) if min_raw is not None else None)),
-                        "max_value": (float(max_raw) if is_numeric_dtype(dtype) and max_raw is not None else (str(max_raw) if max_raw is not None else None)),
+                        "min_value": (
+                            None
+                            if redact_minmax
+                            else (
+                                float(min_raw)
+                                if is_numeric_dtype(dtype) and min_raw is not None
+                                else (str(min_raw) if min_raw is not None else None)
+                            )
+                        ),
+                        "max_value": (
+                            None
+                            if redact_minmax
+                            else (
+                                float(max_raw)
+                                if is_numeric_dtype(dtype) and max_raw is not None
+                                else (str(max_raw) if max_raw is not None else None)
+                            )
+                        ),
                         "quantiles": quantiles,
                         "top_k": top_k,
                         "freshness_lag_hours": None,
@@ -163,6 +201,7 @@ class DatasetProfiler:
             "row_count": int(row_count),
             "row_count_exact": True,
             "sample_ratio": 1.0,
+            "sample_method": "none",
             "partitions_scanned": partitions,
             "missing_partitions": missing_parts,
             "computed_at": datetime.now(timezone.utc).isoformat(),

@@ -133,4 +133,5 @@ def compute_contribution_stats(
         "signal_score": round(float(signal_score), 4),
         "numbers": numbers,
         "non_causal_note": "Phân rã đóng góp theo segment — không phải kết luận nhân quả.",
+        "is_empty": len(segments) == 0,
     }

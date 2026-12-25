@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from autoeda_harness.gateway import contains_pii
+from profiler.profiler import is_sensitive_column
+
 
 def build_turn_context(
     report: dict[str, Any],
@@ -10,6 +13,7 @@ def build_turn_context(
     focus_finding_id: str | None = None,
     max_recent_turns: int = 3,
     max_cols: int = 30,
+    semantic_hints: str | None = None,
 ) -> dict[str, Any]:
     hydrated = report.get("hydrated_findings") or []
     visible = [h for h in hydrated if not h.get("hidden")]
@@ -48,7 +52,15 @@ def build_turn_context(
             "name": c["name"],
             "role": c["role"],
             "distinct": c.get("distinct_count", {}).get("value"),
-            "top_values": [tk["value"] for tk in (c.get("top_k") or [])[:6]],
+            "top_values": (
+                []
+                if is_sensitive_column(c["name"])
+                else [
+                    tk["value"]
+                    for tk in (c.get("top_k") or [])[:6]
+                    if not contains_pii(str(tk.get("value", "")))
+                ]
+            ),
         }
         for c in ranked_cols
     ]
@@ -87,6 +99,7 @@ def build_turn_context(
         "recent_turns": recent_turns,
         "columns": compact_cols,
         "total_columns": len(cols),
+        "semantic_hints": semantic_hints or "",
     }
 
 
@@ -112,4 +125,7 @@ def format_context_for_prompt(ctx: dict[str, Any]) -> str:
     for c in ctx["columns"]:
         tv = f" values={c['top_values']}" if c["top_values"] else ""
         lines.append(f"- {c['name']} (role={c['role']}, distinct={c['distinct']}{tv})")
+    if ctx.get("semantic_hints"):
+        lines.append("Semantic context & memory:")
+        lines.append(ctx["semantic_hints"])
     return "\n".join(lines)

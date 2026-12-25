@@ -61,6 +61,7 @@ GUIDED_INTENT_SCHEMA: dict[str, Any] = {
                 "edit_op": {"type": ["string", "null"], "enum": ["pin", "unpin", "hide", "unhide", "note", None]},
                 "note_text": {"type": ["string", "null"]},
                 "refuse_reason": {"type": ["string", "null"]},
+                "scope": {"type": ["string", "null"], "enum": ["finding", "report", None]},
             },
         },
         "needs_clarification": {"type": "boolean"},
@@ -220,12 +221,46 @@ def classify_intent_heuristic(user_text: str, ctx: dict[str, Any]) -> dict[str, 
             "needs_clarification": False,
         }
 
-    # 8. Compare
+    # 8. Compare (leave compare_dimension=None if omitted so orchestrator picks an unanalyzed dimension)
     if any(kw in text_low for kw in ("so ", "so sánh", "compare", " với ", " vs ")):
-        dim = _find_mentioned_col(text_low, cols, role="dimension") or (dims[0] if dims else None)
+        dim = _find_mentioned_col(text_low, cols, role="dimension")
         return {
             "intent": "compare",
             "slots": {"target_finding_id": focus_id, "compare_dimension": dim},
+            "needs_clarification": False,
+        }
+
+    # 8b. Report-wide overview / profile stats question (don't force focus_finding_id)
+    if any(
+        kw in text_low
+        for kw in (
+            "tổng quan",
+            "có gì nổi bật",
+            "phát hiện nào",
+            "finding nào",
+            "min",
+            "max",
+            "p50",
+            "p95",
+            "phân vị",
+            "bao nhiêu dòng",
+            "bao nhiêu cột",
+            "thiếu ngày",
+            "thiếu partition",
+            "missing",
+            "null",
+            "cột nào",
+            "lớn nhất",
+            "nhỏ nhất",
+            "cao nhất",
+            "thấp nhất",
+            "tất cả",
+            "so với các",
+        )
+    ):
+        return {
+            "intent": "explain_finding",
+            "slots": {"target_finding_id": focus_id, "scope": "report"},
             "needs_clarification": False,
         }
 
@@ -265,7 +300,7 @@ def route_intent(
     system_prompt = (
         "You are an AutoEDA Intent Router. Classify the user's follow-up question (Vietnamese or mixed English) "
         "STRICTLY into one of 8 intents:\n"
-        "- explain_finding: explain the focused finding, whether it's good/bad\n"
+        "- explain_finding: explain the focused finding, answer report-wide/profile questions (set slots.scope='report' for overview/min/max/p95/missing/other findings), or whether it's good/bad\n"
         "- provenance: how a number was computed, filters, sampling, partition, engine\n"
         "- derive: arithmetic on existing numbers (diff, pct_change, ratio, share)\n"
         "- drill: filter by a value or split_by a dimension on the focused finding\n"
@@ -291,6 +326,7 @@ def route_intent(
             messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
             json_schema=GUIDED_INTENT_SCHEMA,
             schema_name="autoeda_intent",
+            role="router",
             user_id=user_id,
             session_id=session_id,
         )

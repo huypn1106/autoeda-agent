@@ -83,4 +83,5 @@ def compute_correlation_stats(
         "numbers": numbers,
         "signal_score": round(signal_score, 4),
         "direction": direction,
+        "is_empty": len(pair_results) == 0,
     }

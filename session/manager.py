@@ -14,6 +14,7 @@ from agent.pipeline import analyze
 from agent.workers.base import run_worker
 from agent.workers.handlers import CHART_BUILDERS
 from engine.router import EngineRouter
+from mcp_data import MCPDataClient
 from profiler.profiler import DatasetProfiler
 from session.cache import ResultCache, make_result_cache_key
 
@@ -26,12 +27,14 @@ class SessionManager:
         *,
         router: EngineRouter | None = None,
         profiler: DatasetProfiler | None = None,
+        data_client: MCPDataClient | None = None,
         cache: ResultCache | None = None,
         llm_client: LLMClient | None = None,
         pg_dsn: str | None = None,
     ) -> None:
         self.router = router or EngineRouter(data_dir="data")
         self.profiler = profiler or DatasetProfiler(router=self.router)
+        self.data_client = data_client or MCPDataClient(router=self.router, profiler=self.profiler)
         self.cache = cache or ResultCache()
         self.llm_client = llm_client
         self.pg_dsn = pg_dsn or os.getenv("POSTGRES_DSN", "postgresql://autoeda:autoeda@127.0.0.1:5432/autoeda")
@@ -105,6 +108,7 @@ class SessionManager:
             use_llm=use_llm,
             router=self.router,
             profiler=self.profiler,
+            data_client=self.data_client,
             llm_client=self.llm_client if use_llm else None,
             on_event=on_event,
         )
@@ -169,8 +173,14 @@ class SessionManager:
             if measure:
                 atype = "segment_compare"
                 new_params = {"measure": measure, "dimension": compare_dimension, "agg": "mean"}
-        elif split_by and atype == "anomaly":
-            new_params["split_by"] = split_by
+        elif split_by:
+            if atype == "anomaly":
+                new_params["split_by"] = split_by
+            else:
+                measure = new_params.get("measure") or new_params.get("column")
+                if measure:
+                    atype = "segment_compare"
+                    new_params = {"measure": measure, "dimension": split_by, "agg": "mean"}
 
         cache_key = make_result_cache_key(
             sess["dataset_ref"], atype, new_params, new_filters, sess.get("partitions")
@@ -188,7 +198,7 @@ class SessionManager:
                 dataset_ref=sess["dataset_ref"],
                 session_id=session_id,
                 filters=new_filters,
-                router=self.router,
+                data_client=self.data_client,
                 chart_builder=CHART_BUILDERS[atype],
                 llm_client=self.llm_client if use_llm else None,
                 use_llm=use_llm,

@@ -26,6 +26,15 @@ interface Props {
 
 const VALID_STATUSES = new Set(["verified", "fallback_template"]);
 
+const TYPE_LABELS: Record<string, string> = {
+  distribution: "Phân phối",
+  correlation: "Tương quan",
+  segment_compare: "So sánh nhóm",
+  anomaly: "Bất thường",
+  trend: "Xu hướng",
+  contribution: "Phân rã đóng góp",
+};
+
 export function FindingCard({
   finding,
   dimensions,
@@ -45,6 +54,7 @@ export function FindingCard({
   const [targetDim, setTargetDim] = useState(dimensions[0]?.name ?? "");
   const [busy, setBusy] = useState(false);
   const [showAudit, setShowAudit] = useState(false);
+  const [showDrill, setShowDrill] = useState(false);
   const [noteInput, setNoteInput] = useState("");
   const [showNoteBox, setShowNoteBox] = useState(false);
 
@@ -69,20 +79,16 @@ export function FindingCard({
   return (
     <article
       className={`card ${parentFindingId ? "card-drilled" : ""} ${isFocused ? "card-focused" : ""} ${hidden ? "card-hidden" : ""}`}
-      onClick={() => onFocus?.()}
     >
       <div className="card-header">
         <div className="card-tags">
-          <span className="tag tag-type">{finding.analysis.type}</span>
-          <span className="score">Signal: {finding.signal_score.toFixed(2)}</span>
-          {finding.direction && <span className="tag tag-dir">{finding.direction}</span>}
-          {isFocused && <span className="tag tag-focus">FOCUS</span>}
-          {pinned && <span className="tag tag-pin">PINNED</span>}
-          {hidden && <span className="tag tag-filter">HIDDEN</span>}
-          {originTurnId && <span className="tag tag-drill">Turn {originTurnId}</span>}
-          {parentFindingId && (
-            <span className="tag tag-drill">Drill từ {parentFindingId}</span>
-          )}
+          <span className="tag tag-type">
+            {TYPE_LABELS[finding.analysis.type] ?? finding.analysis.type}
+          </span>
+          {pinned && <span className="tag tag-pin">Đã ghim</span>}
+          {hidden && <span className="tag tag-filter">Đã ẩn</span>}
+          {isFocused && <span className="tag tag-focus">Đang hỏi</span>}
+          {parentFindingId && <span className="tag tag-drill">Đào sâu</span>}
           {finding.filters.length > 0 && (
             <span className="tag tag-filter">
               {finding.filters.map((f) => `${f.col}${f.op}${String(f.value)}`).join(", ")}
@@ -90,17 +96,18 @@ export function FindingCard({
           )}
         </div>
         <div className="badges">
-          <span className={`badge ${finding.narrative_status === "verified" ? "badge-ok" : "badge-warn"}`}>
-            {finding.narrative_status}
+          <span
+            className={`badge ${
+              finding.narrative_status === "verified" ? "badge-ok" : "badge-neutral"
+            }`}
+            title={`narrative_status=${finding.narrative_status}`}
+          >
+            {finding.narrative_status === "verified" ? "Đã kiểm số" : "Template"}
           </span>
-          <span className="badge badge-neutral">
-            {minSample < 1 ? `Sample ${(minSample * 100).toFixed(0)}%` : "Exact 100%"}
-          </span>
-          <span className="badge badge-neutral">{finding.provenance.engine}</span>
-          {finding.provenance.elapsed_ms != null && (
-            <span className="badge badge-neutral">{Math.round(finding.provenance.elapsed_ms)}ms</span>
+          {minSample < 1 && (
+            <span className="badge badge-warn">Sample {(minSample * 100).toFixed(0)}%</span>
           )}
-          {finding.provenance.cache_hit && <span className="badge badge-cache">CACHE HIT</span>}
+          {finding.provenance.cache_hit && <span className="badge badge-cache">Cache</span>}
         </div>
       </div>
 
@@ -120,70 +127,166 @@ export function FindingCard({
         </div>
       )}
 
-      {onPatch && (
-        <div className="card-edit-row" onClick={(e) => e.stopPropagation()}>
-          <button type="button" className="mini-btn" onClick={() => onPatch({ pin: !pinned })}>
-            {pinned ? "Bỏ ghim" : "Ghim"}
+      <div className="card-action-bar">
+        {onFocus && (
+          <button
+            type="button"
+            className={`mini-btn ${isFocused ? "primary" : "ask-btn"}`}
+            onClick={onFocus}
+          >
+            {isFocused ? "Đang hỏi card này" : "Hỏi về card này"}
           </button>
-          <button type="button" className="mini-btn" onClick={() => onPatch({ hide: !hidden })}>
-            {hidden ? "Hiện lại" : "Ẩn"}
-          </button>
-          <button type="button" className="mini-btn" onClick={() => setShowNoteBox((v) => !v)}>
-            Ghi chú
-          </button>
-          <span className="mono tiny-id">{finding.finding_id}</span>
-          {showNoteBox && (
-            <div className="note-inline-form">
-              <input
-                value={noteInput}
-                onChange={(e) => setNoteInput(e.target.value)}
-                placeholder="Nhập ghi chú..."
-              />
-              <button
-                type="button"
-                className="mini-btn primary"
-                disabled={!noteInput.trim()}
-                onClick={async () => {
-                  await onPatch({ note: noteInput.trim() });
-                  setNoteInput("");
-                  setShowNoteBox(false);
-                }}
-              >
-                Lưu
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="meta-row">
-        <span>Rows scanned: {finding.provenance.rows_scanned.toLocaleString()}</span>
-        {approxErrors.length > 0 && (
-          <span>
-            Sai số xấp xỉ:{" "}
-            {approxErrors.map(([k, n]) => `${k} ±${n.error?.toFixed(2)}`).join(" · ")}
-          </span>
         )}
-        <span className="mono">SQL: {finding.provenance.sql_hash}</span>
+        {dimensions.length > 0 && (
+          <button
+            type="button"
+            className={`mini-btn ${showDrill ? "active-btn" : ""}`}
+            onClick={() => setShowDrill((v) => !v)}
+          >
+            Đào sâu {showDrill ? "▴" : "▾"}
+          </button>
+        )}
+        {onPatch && (
+          <>
+            <button type="button" className="mini-btn" onClick={() => onPatch({ pin: !pinned })}>
+              {pinned ? "Bỏ ghim" : "Ghim"}
+            </button>
+            <button type="button" className="mini-btn" onClick={() => onPatch({ hide: !hidden })}>
+              {hidden ? "Hiện" : "Ẩn"}
+            </button>
+            <button type="button" className="mini-btn" onClick={() => setShowNoteBox((v) => !v)}>
+              Ghi chú
+            </button>
+          </>
+        )}
         <button
           type="button"
           className="link-btn"
           onClick={() => setShowAudit((v) => !v)}
         >
-          {showAudit ? "Ẩn số liệu gốc" : "Xem số liệu & Audit"}
+          {showAudit ? "Ẩn chi tiết" : "Chi tiết & SQL"}
         </button>
       </div>
+
+      {showNoteBox && onPatch && (
+        <div className="note-inline-form">
+          <input
+            value={noteInput}
+            onChange={(e) => setNoteInput(e.target.value)}
+            placeholder="Nhập ghi chú cho biểu đồ này..."
+          />
+          <button
+            type="button"
+            className="mini-btn primary"
+            disabled={!noteInput.trim()}
+            onClick={async () => {
+              await onPatch({ note: noteInput.trim() });
+              setNoteInput("");
+              setShowNoteBox(false);
+            }}
+          >
+            Lưu
+          </button>
+        </div>
+      )}
+
+      {showDrill && dimensions.length > 0 && (
+        <div className="drill-bar">
+          <select value={filterCol} onChange={(e) => setFilterCol(e.target.value)}>
+            {dimensions.map((d) => (
+              <option key={d.name} value={d.name}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+          <input
+            placeholder="giá trị lọc (vd: android)"
+            value={filterVal}
+            onChange={(e) => setFilterVal(e.target.value)}
+          />
+          <button
+            disabled={busy || !filterCol || !filterVal.trim()}
+            onClick={() =>
+              runDrill({
+                finding_id: finding.finding_id,
+                add_filters: [{ col: filterCol, op: "=", value: filterVal.trim() }],
+              })
+            }
+          >
+            Lọc
+          </button>
+
+          <select value={targetDim} onChange={(e) => setTargetDim(e.target.value)}>
+            {dimensions.map((d) => (
+              <option key={d.name} value={d.name}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+          {finding.analysis.type === "anomaly" && (
+            <button
+              disabled={busy || !targetDim}
+              onClick={() => runDrill({ finding_id: finding.finding_id, split_by: targetDim })}
+            >
+              Tách cột
+            </button>
+          )}
+          <button
+            disabled={busy || !targetDim}
+            onClick={() => runDrill({ finding_id: finding.finding_id, compare_dimension: targetDim })}
+          >
+            So sánh
+          </button>
+        </div>
+      )}
 
       {showAudit && (
         <div className="audit-drawer">
           <div className="audit-section">
-            <strong>Số liệu gốc từ Engine (`finding.numbers`)</strong>
+            <strong>Nguồn gốc & Thực thi</strong>
+            <div className="meta-row">
+              <span>ID: <code>{finding.finding_id}</code></span>
+              <span>Signal: {finding.signal_score.toFixed(2)}</span>
+              <span>Engine: {finding.provenance.engine}</span>
+              <span>Rows: {finding.provenance.rows_scanned.toLocaleString()}</span>
+              {finding.provenance.elapsed_ms != null && (
+                <span>{Math.round(finding.provenance.elapsed_ms)}ms</span>
+              )}
+              <span>
+                Sampling: {minSample < 1 ? `${(minSample * 100).toFixed(0)}%` : "100%"} (
+                {finding.provenance.sample_method ?? "none"})
+              </span>
+              {finding.provenance.model && <span>Model: {finding.provenance.model}</span>}
+              {originTurnId && <span>Turn: {originTurnId}</span>}
+              {parentFindingId && <span>Parent: {parentFindingId}</span>}
+            </div>
+            {approxErrors.length > 0 && (
+              <div className="meta-row" style={{ marginTop: 4 }}>
+                <span>
+                  Sai số xấp xỉ:{" "}
+                  {approxErrors.map(([k, n]) => `${k} ±${n.error?.toFixed(2)}`).join(" · ")}
+                </span>
+              </div>
+            )}
+            {finding.provenance.sql ? (
+              <pre className="mono sql-pre">{finding.provenance.sql}</pre>
+            ) : (
+              <div className="meta-row" style={{ marginTop: 4 }}>
+                <span className="mono">SQL hash: {finding.provenance.sql_hash}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="audit-section">
+            <strong>Số liệu gốc từ Engine</strong>
             <div className="numbers-grid">
               {numberEntries.map(([key, n]) => (
                 <div key={key} className="num-box">
                   <span className="num-key">{key}</span>
                   <span className="num-val">
-                    {typeof n.value === "number" ? n.value.toLocaleString(undefined, { maximumFractionDigits: 4 }) : String(n.value)}
+                    {typeof n.value === "number"
+                      ? n.value.toLocaleString(undefined, { maximumFractionDigits: 4 })
+                      : String(n.value)}
                   </span>
                   <span className="num-meta">
                     {n.approx ? `xấp xỉ ±${(n.error ?? 0).toFixed(3)}` : "chính xác"} ·{" "}
@@ -218,56 +321,6 @@ export function FindingCard({
               ))}
             </div>
           )}
-        </div>
-      )}
-
-      {dimensions.length > 0 && (
-        <div className="drill-bar">
-          <select value={filterCol} onChange={(e) => setFilterCol(e.target.value)}>
-            {dimensions.map((d) => (
-              <option key={d.name} value={d.name}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-          <input
-            placeholder="giá trị lọc (vd: android)"
-            value={filterVal}
-            onChange={(e) => setFilterVal(e.target.value)}
-          />
-          <button
-            disabled={busy || !filterCol || !filterVal.trim()}
-            onClick={() =>
-              runDrill({
-                finding_id: finding.finding_id,
-                add_filters: [{ col: filterCol, op: "=", value: filterVal.trim() }],
-              })
-            }
-          >
-            Lọc giá trị
-          </button>
-
-          <select value={targetDim} onChange={(e) => setTargetDim(e.target.value)}>
-            {dimensions.map((d) => (
-              <option key={d.name} value={d.name}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-          {finding.analysis.type === "anomaly" && (
-            <button
-              disabled={busy || !targetDim}
-              onClick={() => runDrill({ finding_id: finding.finding_id, split_by: targetDim })}
-            >
-              Tách theo cột
-            </button>
-          )}
-          <button
-            disabled={busy || !targetDim}
-            onClick={() => runDrill({ finding_id: finding.finding_id, compare_dimension: targetDim })}
-          >
-            So sánh segment
-          </button>
         </div>
       )}
     </article>

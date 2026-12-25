@@ -23,7 +23,31 @@ def compute_distribution_stats(
 ) -> dict[str, Any]:
     total = int(summary_row.get("total_rows") or 0)
     non_null = int(summary_row.get("non_null_rows") or 0)
-    null_rate = (total - non_null) / total if total > 0 else 0.0
+    if total == 0:
+        return {
+            "numbers": {
+                "row_count": _num_entry(0.0, approx=sample_ratio < 1.0, error=0.0, sample_ratio=sample_ratio),
+            },
+            "signal_score": 0.0,
+            "direction": "flat",
+            "histogram": [],
+            "is_empty": True,
+            "all_null": False,
+        }
+    if non_null == 0:
+        return {
+            "numbers": {
+                "row_count": _num_entry(total, approx=sample_ratio < 1.0, error=(total * 0.02 if sample_ratio < 1.0 else 0.0), sample_ratio=sample_ratio),
+                "null_rate_pct": _num_entry(100.0, approx=sample_ratio < 1.0, error=0.0, sample_ratio=sample_ratio),
+                "distinct_count": _num_entry(0.0, approx=approx, error=0.0, sample_ratio=sample_ratio),
+            },
+            "signal_score": 0.0,
+            "direction": "flat",
+            "histogram": [],
+            "is_empty": False,
+            "all_null": True,
+        }
+    null_rate = (total - non_null) / total
     mean = float(summary_row.get("mean_val") or 0.0)
     min_val = float(summary_row.get("min_val") or 0.0)
     max_val = float(summary_row.get("max_val") or 0.0)

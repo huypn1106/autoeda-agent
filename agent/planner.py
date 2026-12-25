@@ -226,6 +226,7 @@ def build_plan(
     use_llm: bool = True,
     user_id: str | None = None,
     session_id: str | None = None,
+    context_hints: str | None = None,
 ) -> PlanValidationReport:
     if not use_llm or llm_client is None:
         rep = validate_plan(heuristic_fallback_plan(profile), profile)
@@ -249,13 +250,15 @@ def build_plan(
         "- Pick the primary numeric measure (e.g. amount, events, duration_sec, metric_001).\n"
         "- Return JSON matching the schema only."
     )
-    user_prompt = f"Goal: {goal}\n\nProfile:\n{summary}"
+    hints_block = f"\n\nSemantic context & memory:\n{context_hints}" if context_hints else ""
+    user_prompt = f"Goal: {goal}\n\nProfile:\n{summary}{hints_block}"
     try:
         raw_plan, attempts = call_structured(
             llm_client,
             messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
             json_schema=GUIDED_PLAN_SCHEMA,
             schema_name="autoeda_plan",
+            role="planner",
             user_id=user_id,
             session_id=session_id,
         )

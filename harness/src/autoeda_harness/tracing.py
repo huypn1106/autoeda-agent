@@ -5,12 +5,87 @@ import functools
 import inspect
 import logging
 import time
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 from typing import Any, Callable, TypeVar
 
 from .config import get_settings
 
 logger = logging.getLogger(__name__)
 F = TypeVar("F", bound=Callable[..., Any])
+
+
+@dataclass(frozen=True)
+class AuditEvent:
+    """Unified audit/cost record for both LLM calls and MCP tool calls."""
+
+    kind: str  # "llm_call" | "tool_call"
+    name: str
+    user_id: str | None = None
+    session_id: str | None = None
+    agent_name: str | None = None
+    route: str | None = None
+    status: str = "ok"
+    elapsed_ms: float = 0.0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    estimated_cost_usd: float = 0.0
+    metadata: dict[str, Any] | None = None
+    created_at: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class AuditCollector:
+    """In-memory collector tracking LLM + tool calls and per-run cost/tokens."""
+
+    def __init__(self) -> None:
+        self.events: list[AuditEvent] = []
+
+    def record(
+        self,
+        *,
+        kind: str,
+        name: str,
+        user_id: str | None = None,
+        session_id: str | None = None,
+        agent_name: str | None = None,
+        route: str | None = None,
+        status: str = "ok",
+        elapsed_ms: float = 0.0,
+        tokens_in: int = 0,
+        tokens_out: int = 0,
+        estimated_cost_usd: float = 0.0,
+        metadata: dict[str, Any] | None = None,
+    ) -> AuditEvent:
+        ev = AuditEvent(
+            kind=kind,
+            name=name,
+            user_id=user_id,
+            session_id=session_id,
+            agent_name=agent_name,
+            route=route,
+            status=status,
+            elapsed_ms=round(elapsed_ms, 2),
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            estimated_cost_usd=round(estimated_cost_usd, 6),
+            metadata=metadata,
+            created_at=datetime.now(timezone.utc).isoformat(),
+        )
+        self.events.append(ev)
+        return ev
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "total_events": len(self.events),
+            "llm_calls": sum(1 for e in self.events if e.kind == "llm_call"),
+            "tool_calls": sum(1 for e in self.events if e.kind == "tool_call"),
+            "tokens_in": sum(e.tokens_in for e in self.events),
+            "tokens_out": sum(e.tokens_out for e in self.events),
+            "estimated_cost_usd": round(sum(e.estimated_cost_usd for e in self.events), 6),
+        }
 
 _langfuse_client: Any = None
 _langfuse_initialized = False

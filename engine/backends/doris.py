@@ -8,7 +8,7 @@ from typing import Any
 
 import pymysql
 
-from .base import Backend, PlanInfo, QueryResult, compute_sql_hash
+from .base import Backend, PlanInfo, QueryResult, compute_sql_hash, validate_read_only_sql
 
 
 class DorisBackend(Backend):
@@ -72,6 +72,7 @@ class DorisBackend(Backend):
         approx: bool = True,
     ) -> QueryResult:
         t0 = time.perf_counter()
+        validate_read_only_sql(sql)
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(sql)
             cols = [d[0] for d in (cur.description or [])]
@@ -91,6 +92,7 @@ class DorisBackend(Backend):
         )
 
     def explain(self, sql: str) -> PlanInfo:
+        validate_read_only_sql(sql)
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(f"EXPLAIN {sql}")
             raw_plan = "\n".join(str(r[0]) for r in cur.fetchall())

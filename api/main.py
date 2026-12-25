@@ -12,11 +12,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from autoeda_harness.config import get_settings
+from autoeda_harness.gateway import AIGateway
 from autoeda_harness.llm_client import LLMClient
+from autoeda_harness.tracing import AuditCollector
 
 from agent.pipeline import analyze
 from conversation.orchestrator import ConversationOrchestrator
 from engine.router import EngineRouter
+from mcp_data import MCPDataClient
 from profiler.profiler import DatasetProfiler
 from report.service import ReportConflictError, ReportService
 from session.cache import ResultCache
@@ -32,16 +36,21 @@ app.add_middleware(
 )
 
 DATA_DIR = Path(os.getenv("DATA_DIR", "data"))
+settings = get_settings()
+gateway = AIGateway.from_settings(settings)
+audit_collector = AuditCollector()
 router = EngineRouter(data_dir=DATA_DIR)
 profiler = DatasetProfiler(router=router)
+data_client = MCPDataClient(router=router, profiler=profiler)
 cache = ResultCache()
-llm_client = LLMClient()
-sessions = SessionManager(router=router, profiler=profiler, cache=cache, llm_client=llm_client)
+llm_client = LLMClient(settings=settings, gateway=gateway, audit=audit_collector)
+sessions = SessionManager(router=router, profiler=profiler, data_client=data_client, cache=cache, llm_client=llm_client)
 report_service = ReportService()
 conversations = ConversationOrchestrator(
     report_service=report_service,
     session_manager=sessions,
     router=router,
+    data_client=data_client,
     cache=cache,
     llm_client=llm_client,
 )
@@ -101,6 +110,15 @@ def health() -> dict[str, Any]:
     return {"status": "ok", "service": "autoeda-mvp"}
 
 
+@app.get("/audit")
+def get_audit_summary() -> dict[str, Any]:
+    return {
+        "llm_audit": audit_collector.summary(),
+        "gateway": gateway.usage_snapshot(),
+        "mcp_tool_calls": len(data_client.audit_log),
+    }
+
+
 @app.get("/datasets")
 def list_demo_datasets() -> list[dict[str, Any]]:
     pq_path = str((DATA_DIR / "sessions_pq").resolve())
@@ -136,6 +154,7 @@ async def post_analyze(
             use_llm=req.use_llm,
             router=router,
             profiler=profiler,
+            data_client=data_client,
             llm_client=llm_client if req.use_llm else None,
         )
     except FileNotFoundError as exc:

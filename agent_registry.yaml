@@ -1,0 +1,73 @@
+# Agent Registry for the EDA slice (Agentic Control Plane)
+# Used by AgentRegistry.from_yaml("agent_registry.yaml") to verify allowed tools, datasets, and models.
+agents:
+  - name: eda_pipeline
+    owner: data-ai-platform
+    purpose: Orchestrate profile -> plan -> stats workers -> number_guard -> synthesize inside RunBudget
+    version: 0.1.0
+    status: active
+    allowed_tools:
+      - data.profile
+      - catalog.search
+    allowed_models: []
+    eval_summary:
+      report: eval/reports/2026-12-21_135751.json
+
+  - name: eda_planner
+    owner: data-ai-platform
+    purpose: Choose constrained EDA analysis tasks via guided JSON Schema
+    version: 0.1.0
+    status: active
+    allowed_tools:
+      - catalog.search
+    allowed_models:
+      - qwen-local
+      - qwen2.5-coder:latest
+
+  - name: eda_worker
+    owner: data-ai-platform
+    purpose: Run one governed statistical analysis via MCP Data API and enforce number_guard
+    version: 0.1.0
+    status: active
+    allowed_tools:
+      - data.run_analysis
+    allowed_models:
+      - qwen-local
+      - qwen2.5-coder:latest
+
+  - name: conversation_orchestrator
+    owner: data-ai-platform
+    purpose: Coordinate follow-up turns on versioned AutoEDA reports
+    version: 0.1.0
+    status: active
+    allowed_tools:
+      - data.estimate_rows
+      - data.topk
+      - data.run_analysis
+      - catalog.search
+    allowed_models:
+      - qwen-local
+      - qwen2.5-coder:latest
+
+  - name: conversation_validator
+    owner: data-ai-platform
+    purpose: Validate intent slots and category values against profile & top-k
+    version: 0.1.0
+    status: active
+    allowed_tools:
+      - data.topk
+    allowed_models: []
+
+  - name: mcp_external
+    owner: data-ai-platform
+    purpose: External MCP entry point for product teams' agents
+    version: 0.1.0
+    status: active
+    allowed_tools:
+      - data.profile
+      - data.topk
+      - data.estimate_rows
+      - catalog.search
+    allowed_models:
+      - qwen-local
+      - qwen2.5-coder:latest
